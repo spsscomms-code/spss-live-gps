@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S.P.S.S Sdn Bhd - Live GPS Patrol & Command Centre</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #020617;
+            color: #f8fafc;
+        }
+        .leaflet-container {
+            background: #0f172a;
+            font-family: 'Inter', sans-serif;
+        }
+        .vehicle-emoji-marker {
+            background: transparent;
+            border: none;
+        }
+        .vehicle-emoji-badge {
+            width: 34px;
+            height: 34px;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            line-height: 1;
+            box-shadow: 0 6px 16px rgba(2, 6, 23, 0.75);
+            border: 2.5px solid #10b981;
+            background: rgba(15, 23, 42, 0.92);
+            transform: translate(-2px, -2px);
+        }
+        .vehicle-emoji-badge.status-patrol {
+            border-color: #10b981;
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22), 0 6px 14px rgba(2, 6, 23, 0.7);
+        }
+        .vehicle-emoji-badge.status-check {
+            border-color: #f59e0b;
+            box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22), 0 6px 14px rgba(2, 6, 23, 0.7);
+        }
+        .vehicle-emoji-badge.status-sos {
+            border-color: #ef4444;
+            box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.35), 0 6px 16px rgba(2, 6, 23, 0.8);
+            animation: sosPulse 1.1s infinite;
+        }
+        .vehicle-emoji-badge.status-replay {
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.28), 0 6px 14px rgba(2, 6, 23, 0.7);
+        }
+        @keyframes sosPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.12); }
+        }
+        .custom-dark-popup .leaflet-popup-content-wrapper {
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+        }
+        .custom-dark-popup .leaflet-popup-tip {
+            background: #0f172a;
+            border-left: 1px solid #334155;
+            border-top: 1px solid #334155;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <img id="spss-logo" src="logo-spss.png" alt="Logo S.P.S.S Sdn Bhd" class="h-10 w-auto rounded-lg object-contain bg-slate-800 p-1 border border-slate-700" onerror="this.onerror=null; this.src='https://placehold.co/80x80/dc2626/facc15?text=SPSS';">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">S.P.S.S Sdn Bhd — Live GPS Patrol</h1>
+                        <span id="cloud-status-pill" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Lokal</span>
+                    </div>
+                    <p id="live-clock" class="text-[11px] text-slate-400 font-mono">Memuatkan masa...</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+                <div id="mode-switcher-group" class="hidden inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
+                    <button type="button" id="btn-mode-patrol" onclick="switchMode('patrol')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-car-side"></i> Mod Unit Peronda (HP)
+                    </button>
+                    <button type="button" id="btn-mode-command" onclick="switchMode('command')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-tower-broadcast"></i> Command Centre SPSS
+                    </button>
+                </div>
+
+                <span id="role-badge-pill" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600/20 text-blue-300 border border-blue-500/40 flex items-center gap-1.5">
+                    <i class="fa-solid fa-car-side"></i> Unit Peronda (HP)
+                </span>
+
+                <button type="button" onclick="openCloudModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-cloud text-sky-400"></i> Cloud
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 space-y-5">
+
+        <!-- ========================================================= -->
+        <!-- MOD 1: UNIT PERONDA (HP)                                  -->
+        <!-- ========================================================= -->
+        <section id="view-patrol" class="space-y-4">
+
+            <!-- Overspeed Banner on Patrol Unit -->
+            <div id="patrol-overspeed-banner" class="hidden bg-rose-950/90 border border-rose-500 text-rose-100 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-lg">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-rose-600 flex items-center justify-center shrink-0 animate-pulse">
+                        <i class="fa-solid fa-gauge-high text-white"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-extrabold uppercase tracking-wide text-rose-200">Amaran Had Laju Melebihi Had Ditetapkan</p>
+                        <p id="patrol-overspeed-detail" class="text-xs text-rose-200/90">Kelajuan semasa melebihi had laju Command Centre.</p>
+                    </div>
+                </div>
+                <span id="patrol-speed-limit-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-rose-900 border border-rose-500/60 text-rose-200 shrink-0">
+                    Had Laju Command Centre: 80 km/j
+                </span>
+            </div>
+
+            <!-- Telemetry Cards (5 columns on sm+) -->
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div id="telem-speed-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 transition">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] text-slate-400 block">Kelajuan</span>
+                        <span id="telem-speed-limit-tag" class="text-[10px] font-mono text-amber-300">Had: 80</span>
+                    </div>
+                    <span id="telem-speed" class="text-xl font-extrabold text-emerald-400 font-mono">0 <span class="text-xs font-normal text-slate-400">km/j</span></span>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <span class="text-[11px] text-slate-400 block">Jarak Perjalanan</span>
+                    <span id="telem-distance" class="text-xl font-extrabold text-blue-400 font-mono">0.00 <span class="text-xs font-normal text-slate-400">km</span></span>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <span class="text-[11px] text-slate-400 block">Ketepatan GPS</span>
+                    <span id="telem-accuracy" class="text-xl font-extrabold text-amber-300 font-mono">-- <span class="text-xs font-normal text-slate-400">meter</span></span>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] text-slate-400 block">Satelit Terhubung</span>
+                        <span id="telem-sat-quality" class="text-[10px] font-mono text-slate-400">--</span>
+                    </div>
+                    <span id="telem-satellites" class="text-xl font-extrabold text-slate-300 font-mono"><i class="fa-solid fa-satellite-dish text-sm mr-1"></i>0</span>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 col-span-2 sm:col-span-1">
+                    <span class="text-[11px] text-slate-400 block">Koordinat & Interval</span>
+                    <span id="telem-coords" class="text-xs font-bold text-slate-200 font-mono block mt-0.5 truncate">Menunggu GPS...</span>
+                    <span id="telem-gps-status" class="text-[10px] text-slate-400 block mt-0.5 truncate">Interval 2.0 saat • sedia</span>
+                </div>
+            </div>
+
+            <!-- Profile & Patrol Controls Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-id-card text-blue-400"></i> Maklumat Unit Peronda
+                        </h2>
+                        <span class="text-[11px] text-slate-400 font-mono">Polling: 2s</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">ID Unit</label>
+                            <input type="text" id="patrol-unit-id" value="PATROL-01" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">No. Plat Kenderaan</label>
+                            <input type="text" id="patrol-plate" value="BAZ3467" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold uppercase focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Anggota / Pegawai Bertugas</label>
+                        <input type="text" id="patrol-officer" value="2300 KP, 3007 KP" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Sektor Rondaan</label>
+                        <input type="text" id="patrol-sector" value="Zon Rondaan Pertama - Lambak, Tutong & KB, Kiulap, Tanjung Bunut" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500">
+                    </div>
+
+                    <div class="pt-1">
+                        <span class="block text-[11px] text-slate-400 mb-1.5">Status Tugas Semasa</span>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" id="status-btn-patrol" onclick="setPatrolStatus('patrol')" class="py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-600/20 border-2 border-emerald-500 text-emerald-300 transition">
+                                Meronda
+                            </button>
+                            <button type="button" id="status-btn-check" onclick="setPatrolStatus('check')" class="py-2 px-2.5 rounded-xl text-xs font-semibold bg-slate-950 border border-slate-700 text-slate-400 hover:text-amber-300 transition">
+                                Pemeriksaan
+                            </button>
+                            <button type="button" id="status-btn-sos" onclick="setPatrolStatus('sos')" class="py-2 px-2.5 rounded-xl text-xs font-semibold bg-slate-950 border border-slate-700 text-slate-400 hover:text-rose-300 transition">
+                                SOS Kecemasan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 flex flex-wrap gap-2">
+                        <button type="button" id="btn-start-gps" onclick="startLiveGPS()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-3 rounded-xl text-xs shadow transition flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-location-crosshairs"></i> Mula Hantar Live GPS
+                        </button>
+                        <button type="button" id="btn-stop-gps" onclick="stopLiveGPS()" class="hidden flex-1 bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 px-3 rounded-xl text-xs shadow transition flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-stop"></i> Henti GPS
+                        </button>
+                        <button type="button" id="btn-sim-drive" onclick="toggleDriveSimulation()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 px-3 rounded-xl text-xs shadow transition flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-route"></i> Uji Simulasi Memandu
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Patrol Map -->
+                <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-map-location-dot text-emerald-400"></i> Peta Unit Peronda (Ikon Kenderaan)
+                        </h2>
+                        <button type="button" onclick="centerPatrolMap()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1 rounded-lg transition">
+                            <i class="fa-solid fa-crosshairs mr-1"></i> Pusatkan
+                        </button>
+                    </div>
+                    <div id="patrol-map" class="w-full h-80 sm:h-96 rounded-xl border border-slate-800 overflow-hidden z-10"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- MOD 2: COMMAND CENTRE SPSS                                -->
+        <!-- ========================================================= -->
+        <section id="view-command" class="hidden space-y-4">
+
+            <!-- Command Centre Top Controls & Speed Limit Governance -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-base font-extrabold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-tower-broadcast text-sky-400"></i> Command Centre SPSS — Pemantauan Armada & Kawalan Had Laju
+                        </h2>
+                        <p class="text-xs text-slate-400">Jejak laluan jalan raya (biru), status unit, satelit GPS & penetapan had laju berpusat.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="fitAllCommandVehicles()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold transition">
+                            <i class="fa-solid fa-maximize mr-1"></i> Papar Semua Unit
+                        </button>
+                        <button type="button" id="btn-fleet-demo" onclick="toggleCommandFleetDemo()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
+                            <i class="fa-solid fa-car-on mr-1"></i> Simulasi Armada
+                        </button>
+                        <button type="button" onclick="clearCommandTrails()" class="bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold transition">
+                            <i class="fa-solid fa-eraser mr-1"></i> Kosongkan Jejak
+                        </button>
+                        <button type="button" onclick="exportCommandCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
+                            <i class="fa-solid fa-file-csv mr-1"></i> Eksport CSV
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Central Speed Limit Controller (Command Centre Only) -->
+                <div class="bg-slate-950/90 border border-amber-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                            <i class="fa-solid fa-gauge text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-bold text-white">Had Laju Dibenarkan (Kawalan Command Centre)</span>
+                                <span id="cc-active-speed-limit" class="text-xs font-mono font-extrabold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40">80 km/j</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400">Jika kelajuan melebihi had ini, amaran visual & bunyi *beep* akan aktif automatik.</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <button type="button" onclick="setAllowedSpeedLimit(50, 'command')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-700 transition">50</button>
+                        <button type="button" onclick="setAllowedSpeedLimit(65, 'command')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-700 transition">65</button>
+                        <button type="button" onclick="setAllowedSpeedLimit(80, 'command')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-700 transition">80</button>
+                        <button type="button" onclick="setAllowedSpeedLimit(100, 'command')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-700 transition">100</button>
+                        <div class="flex items-center gap-1 ml-1">
+                            <input type="number" id="cc-speed-limit-input" min="20" max="220" value="80" class="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white text-center focus:outline-none focus:border-amber-400">
+                            <button type="button" onclick="setAllowedSpeedLimit(document.getElementById('cc-speed-limit-input').value, 'command')" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs transition">
+                                Tetap
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Command Map & Fleet List -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <div class="flex items-center gap-3 text-xs">
+                            <span class="flex items-center gap-1.5 text-blue-400 font-semibold">
+                                <span class="w-3.5 h-1 bg-blue-500 rounded inline-block"></span> Laluan Jalan Raya (Biru)
+                            </span>
+                            <span class="flex items-center gap-1.5 text-rose-400 font-semibold">
+                                <span class="w-3.5 h-1 bg-rose-500 rounded inline-block"></span> SOS Kecemasan
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs">
+                            <button type="button" onclick="setMapTileTheme('streets')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Jalan</button>
+                            <button type="button" onclick="setMapTileTheme('dark')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Gelap</button>
+                            <button type="button" onclick="setMapTileTheme('satellite')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Satelit</button>
+                        </div>
+                    </div>
+                    <div id="command-map" class="w-full h-96 lg:h-[460px] rounded-xl border border-slate-800 overflow-hidden z-10"></div>
+                    <div class="flex items-center justify-between text-[11px] text-slate-400 mt-2">
+                        <span id="cc-road-snap-status">Padanan Jalan Raya: OSRM Aktif</span>
+                        <span id="cc-last-sync">Kemas kini terakhir: --:--:--</span>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-bold text-white">Unit Aktif (<span id="cc-vehicle-count">0</span>)</h3>
+                        <span id="cc-overspeed-count" class="text-[11px] font-mono text-slate-400">Melebihi Had: 0</span>
+                    </div>
+                    <div id="cc-vehicle-list" class="space-y-2.5 overflow-y-auto max-h-[440px] pr-1"></div>
+                </div>
+            </div>
+
+            <!-- Audit Log & Replay Section -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">Log Perjalanan & Replay Laluan Audit</h3>
+                        <p class="text-xs text-slate-400">Rekod pergerakan setiap 5 saat, ketepatan GPS, anggaran satelit & status had laju.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="audit-unit-filter" onchange="renderAuditLogs()" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none">
+                            <option value="ALL">Semua Unit</option>
+                        </select>
+                        <button type="button" id="btn-audit-replay" onclick="toggleAuditReplay()" class="bg-sky-600 hover:bg-sky-500 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-play"></i> Main Replay
+                        </button>
+                        <button type="button" onclick="cycleAuditReplaySpeed()" id="btn-replay-speed" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-mono">
+                            1x
+                        </button>
+                        <button type="button" onclick="exportAuditLogsCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-download"></i> Eksport Audit CSV
+                        </button>
+                        <button type="button" onclick="clearAuditLogs()" class="bg-rose-950 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-700/60 font-semibold px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-trash"></i> Kosongkan Log Audit
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <input type="range" id="audit-replay-slider" min="0" max="0" value="0" oninput="scrubAuditReplay(this.value)" class="flex-1 accent-sky-500 cursor-pointer">
+                    <span id="audit-replay-counter" class="text-xs font-mono text-slate-300 shrink-0">0 / 0 titik</span>
+                </div>
+
+                <div class="overflow-x-auto max-h-64 border border-slate-800 rounded-xl">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-950 text-slate-400 sticky top-0">
+                            <tr>
+                                <th class="py-2 px-3">Masa</th>
+                                <th class="py-2 px-3">Unit / Plat</th>
+                                <th class="py-2 px-3">Status</th>
+                                <th class="py-2 px-3">Kelajuan</th>
+                                <th class="py-2 px-3">Satelit & GPS</th>
+                                <th class="py-2 px-3">Koordinat</th>
+                            </tr>
+                        </thead>
+                        <tbody id="audit-log-tbody" class="divide-y divide-slate-800/80"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Cloud Modal -->
+    <div id="cloud-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-cloud text-sky-400"></i> Penyelarasan Cloud (Firebase Realtime DB)
+                </h3>
+                <button type="button" onclick="closeCloudModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400">Masukkan URL Realtime Database (contoh: <code class="text-sky-300">https://projek-anda.firebaseio.com</code>) untuk berkongsi lokasi & had laju secara langsung antara HP dan Command Centre.</p>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Database URL</label>
+                    <input type="url" id="cloud-db-url" placeholder="https://your-project.firebaseio.com" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Kod Bilik / Armada</label>
+                    <input type="text" id="cloud-room-key" value="spss_patrol_fleet" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="clearCloudConfig()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700">Putuskan</button>
+                <button type="button" onclick="saveCloudConfig()" class="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white">Simpan & Aktifkan</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function sanitizeCloudKey(rawKey) {
+            return String(rawKey || 'spss_patrol_fleet')
+                .replace(/[^a-zA-Z0-9_-]+/g, '_')
+                .replace(/^_+|_+$/g, '')
+                .slice(0, 60) || 'spss_patrol_fleet';
+        }
+
+        const savedSpeedLimit = Number(localStorage.getItem('spss_allowed_speed_limit'));
+        const initialSpeedLimit = (Number.isFinite(savedSpeedLimit) && savedSpeedLimit >= 20 && savedSpeedLimit <= 220)
+            ? Math.round(savedSpeedLimit)
+            : 80;
+
+        const savedCloudConfig = JSON.parse(localStorage.getItem('spss_cloud_config') || 'null') || {};
+
+        const appState = {
+            mode: 'patrol',
+            patrolStatus: 'patrol',
+            allowedSpeedLimit: initialSpeedLimit,
+            watchId: null,
+            gpsPollInterval: null,
+            simInterval: null,
+            fleetDemoInterval: null,
+            auditLogInterval: null,
+            cloudSyncInterval: null,
+            lastCoords: null,
+            distanceKm: 0,
+            selectedCommandUnitId: null,
+            mapTileTheme: 'streets',
+            roadSnapCache: new Map(),
+            vehicles: {},
+            auditLogs: JSON.parse(localStorage.getItem('spss_audit_logs') || '[]') || [],
+            replayTimer: null,
+            replayIndex: 0,
+            replaySpeedMultiplier: 1,
+            wakeLock: null,
+            lastOverspeedBeepAt: 0,
+            cloud: {
+                enabled: Boolean(savedCloudConfig.enabled && savedCloudConfig.dbUrl),
+                dbUrl: savedCloudConfig.dbUrl || '',
+                roomKey: sanitizeCloudKey(savedCloudConfig.roomKey || 'spss_patrol_fleet')
+            }
+        };
+
+        let patrolMap = null;
+        let patrolMarker = null;
+        let patrolTrailLine = null;
+
+        let commandMap = null;
+        let commandTileLayer = null;
+        let commandMarkers = {};
+        let commandPolylines = {};
+        let replayMarker = null;
+
+        function createTileLayerWithFallback(theme = 'streets') {
+            const configs = {
+                streets: {
+                    primary: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                    fallback: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+                    attr: '&copy; Esri &amp; CartoDB'
+                },
+                dark: {
+                    primary: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+                    fallback: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+                    attr: '&copy; CartoDB &amp; Esri'
+                },
+                satellite: {
+                    primary: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                    fallback: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+                    attr: '&copy; Esri World Imagery'
+                }
+            };
+
+            const cfg = configs[theme] || configs.streets;
+            const layer = L.tileLayer(cfg.primary, {
+                maxZoom: 19,
+                attribution: cfg.attr,
+                crossOrigin: true
+            });
+
+            let errorCount = 0;
+            let switchedToFallback = false;
+
+            layer.on('tileerror', () => {
+                errorCount++;
+                if (!switchedToFallback && errorCount >= 3) {
+                    switchedToFallback = true;
+                    layer.setUrl(cfg.fallback);
+                }
+            });
+
+            return layer;
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const styles = {
+                success: 'bg-emerald-900/95 border-emerald-500 text-emerald-100',
+                error: 'bg-rose-900/95 border-rose-500 text-rose-100',
+                warning: 'bg-amber-900/95 border-amber-500 text-amber-100',
+                info: 'bg-slate-900/95 border-sky-500 text-slate-100'
+            };
+            toast.className = `${styles[type] || styles.info} border px-3.5 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 pointer-events-auto`;
+            toast.innerHTML = `<i class="fa-solid fa-circle-info"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function updateLiveClock() {
+            const el = document.getElementById('live-clock');
+            if (!el) return;
+            const now = new Date();
+            el.innerText = now.toLocaleDateString('ms-MY', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) +
+                ' • ' + now.toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        async function requestScreenWakeLock() {
+            try {
+                if ('wakeLock' in navigator && !appState.wakeLock) {
+                    appState.wakeLock = await navigator.wakeLock.request('screen');
+                }
+            } catch (e) {
+                // Ignore wake lock errors when not supported or in background
+            }
+        }
+
+        async function releaseScreenWakeLock() {
+            try {
+                if (appState.wakeLock) {
+                    await appState.wakeLock.release();
+                    appState.wakeLock = null;
+                }
+            } catch (e) {
+                // Ignore release errors
+            } finally {
+                appState.wakeLock = null;
+            }
+        }
+
+        function playOverspeedBeep() {
+            const now = Date.now();
+            if (now - appState.lastOverspeedBeepAt < 3500) return;
+            appState.lastOverspeedBeepAt = now;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(1040, ctx.currentTime);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.16);
+                setTimeout(() => {
+                    try {
+                        const osc2 = ctx.createOscillator();
+                        const gain2 = ctx.createGain();
+                        osc2.type = 'sawtooth';
+                        osc2.frequency.setValueAtTime(1240, ctx.currentTime);
+                        gain2.gain.setValueAtTime(0.14, ctx.currentTime);
+                        osc2.connect(gain2);
+                        gain2.connect(ctx.destination);
+                        osc2.start();
+                        osc2.stop(ctx.currentTime + 0.18);
+                    } catch (err) {}
+                }, 200);
+            } catch (e) {
+                // Audio blocked before user interaction
+            }
+        }
+
+        function updateSpeedVisualAlert(speedKmh, limitKmh, shouldPlaySound = false) {
+            const speed = Number(speedKmh) || 0;
+            const limit = Number(limitKmh) || appState.allowedSpeedLimit;
+            const isOver = speed > limit;
+
+            const speedCard = document.getElementById('telem-speed-card');
+            const speedEl = document.getElementById('telem-speed');
+            const bannerEl = document.getElementById('patrol-overspeed-banner');
+            const detailEl = document.getElementById('patrol-overspeed-detail');
+            const badgeEl = document.getElementById('patrol-speed-limit-badge');
+
+            if (badgeEl) {
+                badgeEl.innerText = `Had Laju Command Centre: ${limit} km/j`;
+            }
+
+            if (isOver) {
+                if (speedCard) speedCard.className = 'bg-rose-950/80 border-2 border-rose-500 rounded-2xl p-3.5 transition animate-pulse';
+                if (speedEl) speedEl.className = 'text-xl font-extrabold text-rose-400 font-mono';
+                if (bannerEl) bannerEl.classList.remove('hidden');
+                if (detailEl) detailEl.innerText = `Kelajuan semasa ${Math.round(speed)} km/j melebihi had laju ${limit} km/j.`;
+                if (shouldPlaySound) playOverspeedBeep();
+            } else {
+                if (speedCard) speedCard.className = 'bg-slate-900 border border-slate-800 rounded-2xl p-3.5 transition';
+                if (speedEl) speedEl.className = 'text-xl font-extrabold text-emerald-400 font-mono';
+                if (bannerEl) bannerEl.classList.add('hidden');
+            }
+        }
+
+        function setAllowedSpeedLimit(newLimit, source = 'command') {
+            const parsed = Math.min(220, Math.max(20, Math.round(Number(newLimit) || 80)));
+            appState.allowedSpeedLimit = parsed;
+            localStorage.setItem('spss_allowed_speed_limit', String(parsed));
+
+            const inputEl = document.getElementById('cc-speed-limit-input');
+            const badgeEl = document.getElementById('cc-active-speed-limit');
+            const patrolLimitTag = document.getElementById('telem-speed-limit-tag');
+            const patrolInfoBadge = document.getElementById('patrol-speed-limit-badge');
+
+            if (inputEl && Number(inputEl.value) !== parsed) {
+                inputEl.value = String(parsed);
+            }
+            if (badgeEl) {
+                badgeEl.innerText = `${parsed} km/j`;
+            }
+            if (patrolLimitTag) {
+                patrolLimitTag.innerText = `Had: ${parsed}`;
+            }
+            if (patrolInfoBadge) {
+                patrolInfoBadge.innerText = `Had Laju Command Centre: ${parsed} km/j`;
+            }
+
+            if (source === 'command') {
+                showToast(`Had laju Command Centre ditetapkan kepada ${parsed} km/j.`, 'info');
+                if (appState.cloud.enabled && appState.cloud.dbUrl) {
+                    pushCloudSpeedLimit(parsed);
+                }
+            }
+
+            const latestSpeed = appState.lastCoords ? (appState.lastCoords.speed || 0) : 0;
+            updateSpeedVisualAlert(latestSpeed, parsed, false);
+            refreshCommandCenterUI();
+            renderAuditLogs();
+        }
+
+        function estimateSatellitesFromAccuracy(accuracyMeters, isSim = false) {
+            const acc = Number(accuracyMeters);
+            if (!Number.isFinite(acc) || acc <= 0) {
+                return { count: 0, label: 'Tiada', colorClass: 'text-slate-400' };
+            }
+            if (isSim) {
+                return { count: 11, label: 'Simulasi', colorClass: 'text-sky-400' };
+            }
+            if (acc <= 8) return { count: 12, label: 'Tepat', colorClass: 'text-emerald-400' };
+            if (acc <= 15) return { count: 10, label: 'Tepat', colorClass: 'text-emerald-400' };
+            if (acc <= 25) return { count: 8, label: 'Baik', colorClass: 'text-sky-400' };
+            if (acc <= 50) return { count: 6, label: 'Sederhana', colorClass: 'text-amber-300' };
+            return { count: 4, label: 'Lemah', colorClass: 'text-rose-400' };
+        }
+
+        function getStatusColor(status) {
+            if (status === 'sos') return '#ef4444';
+            if (status === 'check') return '#f59e0b';
+            return '#10b981';
+        }
+
+        function createVehicleEmojiIcon(status = 'patrol', isReplay = false) {
+            let statusClass = 'status-patrol';
+            let emoji = '🚓';
+            if (isReplay) {
+                statusClass = 'status-replay';
+                emoji = '🚔';
+            } else if (status === 'sos') {
+                statusClass = 'status-sos';
+                emoji = '🚨';
+            } else if (status === 'check') {
+                statusClass = 'status-check';
+                emoji = '🚔';
+            }
+            return L.divIcon({
+                className: 'vehicle-emoji-marker',
+                html: `<div class="vehicle-emoji-badge ${statusClass}">${emoji}</div>`,
+                iconSize: [34, 34],
+                iconAnchor: [17, 17],
+                popupAnchor: [0, -16]
+            });
+        }
+
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const toRad = v => (v * Math.PI) / 180;
+            const R = 6371;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+            const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function getPatrolProfile() {
+            return {
+                unitId: (document.getElementById('patrol-unit-id')?.value || 'PATROL-01').trim(),
+                plate: (document.getElementById('patrol-plate')?.value || 'BAZ3467').trim().toUpperCase(),
+                officer: (document.getElementById('patrol-officer')?.value || 'Anggota Bertugas').trim(),
+                sector: (document.getElementById('patrol-sector')?.value || 'Sektor Rondaan').trim()
+            };
+        }
+
+        function savePatrolProfile() {
+            const p = getPatrolProfile();
+            localStorage.setItem('spss_patrol_profile', JSON.stringify(p));
+        }
+
+        function loadPatrolProfile() {
+            try {
+                const raw = JSON.parse(localStorage.getItem('spss_patrol_profile') || 'null');
+                if (!raw) return;
+                if (raw.unitId) document.getElementById('patrol-unit-id').value = raw.unitId;
+                if (raw.plate) document.getElementById('patrol-plate').value = raw.plate;
+                if (raw.officer) document.getElementById('patrol-officer').value = raw.officer;
+                if (raw.sector) document.getElementById('patrol-sector').value = raw.sector;
+            } catch (e) {}
+        }
+
+        function setPatrolStatus(status) {
+            appState.patrolStatus = status;
+            const mapBtns = {
+                patrol: document.getElementById('status-btn-patrol'),
+                check: document.getElementById('status-btn-check'),
+                sos: document.getElementById('status-btn-sos')
+            };
+            Object.entries(mapBtns).forEach(([key, btn]) => {
+                if (!btn) return;
+                if (key === status) {
+                    if (key === 'patrol') btn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-600/25 border-2 border-emerald-500 text-emerald-300 transition';
+                    if (key === 'check') btn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-amber-600/25 border-2 border-amber-500 text-amber-300 transition';
+                    if (key === 'sos') btn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-rose-600/30 border-2 border-rose-500 text-rose-200 transition';
+                } else {
+                    btn.className = 'py-2 px-2.5 rounded-xl text-xs font-semibold bg-slate-950 border border-slate-700 text-slate-400 hover:text-slate-200 transition';
+                }
+            });
+
+            if (appState.lastCoords) {
+                publishVehiclePosition(
+                    appState.lastCoords.lat,
+                    appState.lastCoords.lng,
+                    appState.lastCoords.speed || 0,
+                    appState.lastCoords.accuracy || 10
+                );
+            }
+        }
+
+        function initPatrolMap() {
+            if (patrolMap) return;
+            const defaultCenter = [4.91409, 114.84192];
+            patrolMap = L.map('patrol-map', { zoomControl: true }).setView(defaultCenter, 14);
+            createTileLayerWithFallback('streets').addTo(patrolMap);
+
+            patrolMarker = L.marker(defaultCenter, {
+                icon: createVehicleEmojiIcon('patrol')
+            }).addTo(patrolMap).bindPopup('Unit Peronda Sedia');
+
+            patrolTrailLine = L.polyline([], {
+                color: '#3b82f6',
+                weight: 4,
+                opacity: 0.85
+            }).addTo(patrolMap);
+        }
+
+        function centerPatrolMap() {
+            if (!patrolMap) return;
+            const coords = appState.lastCoords ? [appState.lastCoords.lat, appState.lastCoords.lng] : [4.91409, 114.84192];
+            patrolMap.setView(coords, 15);
+        }
+
+        function updatePatrolTelemetry(lat, lng, speedKmh, accuracyMeters) {
+            const speedRounded = Math.max(0, Math.round(Number(speedKmh) || 0));
+            const accRounded = Math.round(Number(accuracyMeters) || 10);
+            const satInfo = estimateSatellitesFromAccuracy(accRounded, Boolean(appState.simInterval));
+
+            const speedEl = document.getElementById('telem-speed');
+            const distEl = document.getElementById('telem-distance');
+            const accEl = document.getElementById('telem-accuracy');
+            const satEl = document.getElementById('telem-satellites');
+            const satQualEl = document.getElementById('telem-sat-quality');
+            const coordsEl = document.getElementById('telem-coords');
+
+            if (speedEl) {
+                speedEl.innerHTML = `${speedRounded} <span class="text-xs font-normal text-slate-400">km/j</span>`;
+            }
+            if (distEl) {
+                distEl.innerHTML = `${appState.distanceKm.toFixed(2)} <span class="text-xs font-normal text-slate-400">km</span>`;
+            }
+            if (accEl) {
+                accEl.innerHTML = `${accRounded} <span class="text-xs font-normal text-slate-400">meter</span>`;
+            }
+            if (satEl) {
+                satEl.innerHTML = `<i class="fa-solid fa-satellite-dish text-sm mr-1"></i>${satInfo.count}`;
+                satEl.className = `text-xl font-extrabold font-mono ${satInfo.colorClass}`;
+            }
+            if (satQualEl) {
+                satQualEl.innerText = satInfo.label;
+                satQualEl.className = `text-[10px] font-mono ${satInfo.colorClass}`;
+            }
+            if (coordsEl) {
+                coordsEl.innerText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            }
+
+            updateSpeedVisualAlert(speedRounded, appState.allowedSpeedLimit, true);
+
+            if (patrolMap && patrolMarker) {
+                patrolMarker.setLatLng([lat, lng]);
+                patrolMarker.setIcon(createVehicleEmojiIcon(appState.patrolStatus));
+                if (patrolTrailLine) {
+                    patrolTrailLine.addLatLng([lat, lng]);
+                }
+                patrolMap.panTo([lat, lng], { animate: true });
+            }
+        }
+
+        function publishVehiclePosition(lat, lng, speedKmh, accuracyMeters) {
+            savePatrolProfile();
+            const profile = getPatrolProfile();
+            const now = Date.now();
+
+            if (appState.lastCoords && Number.isFinite(appState.lastCoords.lat) && Number.isFinite(appState.lastCoords.lng)) {
+                const segKm = haversineKm(appState.lastCoords.lat, appState.lastCoords.lng, lat, lng);
+                if (segKm > 0.002 && segKm < 2) {
+                    appState.distanceKm += segKm;
+                }
+            }
+
+            const speedRounded = Math.max(0, Math.round(Number(speedKmh) || 0));
+            appState.lastCoords = { lat, lng, speed: speedRounded, accuracy: accuracyMeters };
+
+            const satInfo = estimateSatellitesFromAccuracy(accuracyMeters, Boolean(appState.simInterval));
+            const prevEntry = appState.vehicles[profile.unitId];
+            const trail = prevEntry && Array.isArray(prevEntry.trail) ? prevEntry.trail.slice(-79) : [];
+            trail.push([lat, lng]);
+
+            const vehicleRecord = {
+                unitId: profile.unitId,
+                plate: profile.plate,
+                officer: profile.officer,
+                sector: profile.sector,
+                status: appState.patrolStatus,
+                isActive: true,
+                lat,
+                lng,
+                speed: speedRounded,
+                speedLimit: appState.allowedSpeedLimit,
+                accuracy: Math.round(Number(accuracyMeters) || 10),
+                satellites: satInfo.count,
+                distanceKm: Number(appState.distanceKm.toFixed(2)),
+                updatedAt: new Date().toLocaleTimeString('ms-MY'),
+                timestampMs: now,
+                trail
+            };
+
+            appState.vehicles[profile.unitId] = vehicleRecord;
+            if (!appState.selectedCommandUnitId) {
+                appState.selectedCommandUnitId = profile.unitId;
+            }
+
+            updatePatrolTelemetry(lat, lng, speedRounded, accuracyMeters);
+
+            if (appState.cloud.enabled && appState.cloud.dbUrl) {
+                pushCloudVehicle(vehicleRecord);
+            }
+
+            if (appState.mode === 'command') {
+                refreshCommandCenterUI();
+            }
+        }
+
+        function startLiveGPS() {
+            if (!navigator.geolocation) {
+                showToast('Pelayar peranti ini tidak menyokong GPS.', 'error');
+                return;
+            }
+            if (appState.simInterval) {
+                toggleDriveSimulation();
+            }
+
+            requestScreenWakeLock();
+            document.getElementById('btn-start-gps').classList.add('hidden');
+            document.getElementById('btn-stop-gps').classList.remove('hidden');
+            document.getElementById('telem-gps-status').innerText = 'Interval 2.0 saat • aktif';
+
+            let latestPos = null;
+
+            appState.watchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    const spdKmh = typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+                        ? pos.coords.speed * 3.6
+                        : 0;
+                    latestPos = {
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        speed: spdKmh,
+                        accuracy: pos.coords.accuracy || 12
+                    };
+                },
+                (err) => {
+                    showToast(`Isyarat GPS: ${err.message || 'Gagal membaca lokasi'}`, 'warning');
+                },
+                { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 }
+            );
+
+            // Enforce 2-second GPS tracking & update cycle
+            if (appState.gpsPollInterval) clearInterval(appState.gpsPollInterval);
+            appState.gpsPollInterval = setInterval(() => {
+                if (latestPos) {
+                    publishVehiclePosition(latestPos.lat, latestPos.lng, latestPos.speed, latestPos.accuracy);
+                } else {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            const spdKmh = typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+                                ? pos.coords.speed * 3.6
+                                : 0;
+                            latestPos = {
+                                lat: pos.coords.latitude,
+                                lng: pos.coords.longitude,
+                                speed: spdKmh,
+                                accuracy: pos.coords.accuracy || 12
+                            };
+                            publishVehiclePosition(latestPos.lat, latestPos.lng, latestPos.speed, latestPos.accuracy);
+                        },
+                        () => {},
+                        { enableHighAccuracy: true, maximumAge: 1000, timeout: 1800 }
+                    );
+                }
+            }, 2000);
+
+            showToast('Live GPS diaktifkan pada interval setiap 2 saat.', 'success');
+        }
+
+        function stopLiveGPS() {
+            if (appState.watchId !== null && navigator.geolocation) {
+                navigator.geolocation.clearWatch(appState.watchId);
+                appState.watchId = null;
+            }
+            if (appState.gpsPollInterval) {
+                clearInterval(appState.gpsPollInterval);
+                appState.gpsPollInterval = null;
+            }
+            releaseScreenWakeLock();
+            markCurrentUnitOffline();
+            document.getElementById('btn-stop-gps').classList.add('hidden');
+            document.getElementById('btn-start-gps').classList.remove('hidden');
+            document.getElementById('telem-gps-status').innerText = 'Interval 2.0 saat • berhenti';
+            showToast('Penghantaran Live GPS dihentikan.', 'info');
+        }
+
+        function markCurrentUnitOffline() {
+            const profile = getPatrolProfile();
+            if (appState.vehicles[profile.unitId]) {
+                delete appState.vehicles[profile.unitId];
+            }
+            if (appState.cloud.enabled && appState.cloud.dbUrl) {
+                removeCloudVehicle(profile.unitId);
+            }
+            if (appState.mode === 'command') {
+                refreshCommandCenterUI();
+            }
+        }
+
+        function toggleDriveSimulation() {
+            const btn = document.getElementById('btn-sim-drive');
+            if (appState.simInterval) {
+                clearInterval(appState.simInterval);
+                appState.simInterval = null;
+                markCurrentUnitOffline();
+                btn.classList.remove('bg-amber-600', 'hover:bg-amber-500');
+                btn.classList.add('bg-blue-600', 'hover:bg-blue-500');
+                btn.innerHTML = '<i class="fa-solid fa-route"></i> Uji Simulasi Memandu';
+                showToast('Simulasi memandu dihentikan.', 'info');
+                return;
+            }
+
+            if (appState.watchId !== null) {
+                stopLiveGPS();
+            }
+
+            const routePoints = [
+                [4.91409, 114.84192],
+                [4.91650, 114.84620],
+                [4.92010, 114.85140],
+                [4.92480, 114.85790],
+                [4.92920, 114.86410],
+                [4.93350, 114.86980]
+            ];
+            let step = 0;
+
+            btn.classList.remove('bg-blue-600', 'hover:bg-blue-500');
+            btn.classList.add('bg-amber-600', 'hover:bg-amber-500');
+            btn.innerHTML = '<i class="fa-solid fa-pause"></i> Henti Simulasi';
+
+            const tickSim = () => {
+                const pt = routePoints[step % routePoints.length];
+                const jitterLat = (Math.random() - 0.5) * 0.0004;
+                const jitterLng = (Math.random() - 0.5) * 0.0004;
+                const simSpeed = step % 4 === 2 ? appState.allowedSpeedLimit + 18 : 48 + (step % 3) * 12;
+                publishVehiclePosition(pt[0] + jitterLat, pt[1] + jitterLng, simSpeed, 9);
+                step++;
+            };
+
+            tickSim();
+            appState.simInterval = setInterval(tickSim, 2000);
+            showToast('Simulasi rondaan bermula (setiap 2 saat).', 'success');
+        }
+
+        function initCommandMap() {
+            if (commandMap) return;
+            commandMap = L.map('command-map', { zoomControl: true }).setView([4.92010, 114.85140], 13);
+            commandTileLayer = createTileLayerWithFallback(appState.mapTileTheme || 'streets').addTo(commandMap);
+        }
+
+        function setMapTileTheme(theme) {
+            appState.mapTileTheme = theme;
+            if (!commandMap) return;
+            if (commandTileLayer) {
+                commandMap.removeLayer(commandTileLayer);
+            }
+            commandTileLayer = createTileLayerWithFallback(theme).addTo(commandMap);
+            refreshCommandCenterUI();
+        }
+
+        async function getRoadSnappedCoordinates(trail) {
+            if (!Array.isArray(trail) || trail.length < 2) return trail || [];
+            const sampled = trail.slice(-25);
+            const key = sampled.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';');
+            if (appState.roadSnapCache.has(key)) {
+                return appState.roadSnapCache.get(key);
+            }
+            try {
+                const coordsParam = sampled.map(p => `${p[1]},${p[0]}`).join(';');
+                const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson`);
+                if (!resp.ok) throw new Error('OSRM response not ok');
+                const data = await resp.json();
+                const coords = data?.routes?.[0]?.geometry?.coordinates;
+                if (Array.isArray(coords) && coords.length > 1) {
+                    const latLngs = coords.map(c => [c[1], c[0]]);
+                    appState.roadSnapCache.set(key, latLngs);
+                    const statusEl = document.getElementById('cc-road-snap-status');
+                    if (statusEl) statusEl.innerText = 'Padanan Jalan Raya: OSRM Aktif';
+                    return latLngs;
+                }
+            } catch (e) {
+                const statusEl = document.getElementById('cc-road-snap-status');
+                if (statusEl) statusEl.innerText = 'Padanan Jalan Raya: Mod Koordinat Terus';
+            }
+            return sampled;
+        }
+
+        async function refreshCommandCenterUI() {
+            if (appState.mode === 'command') {
+                initCommandMap();
+                setTimeout(() => commandMap && commandMap.invalidateSize(), 60);
+            }
+
+            const listEl = document.getElementById('cc-vehicle-list');
+            const countEl = document.getElementById('cc-vehicle-count');
+            const syncEl = document.getElementById('cc-last-sync');
+            const overEl = document.getElementById('cc-overspeed-count');
+            const vehiclesArr = Object.values(appState.vehicles || {}).filter(v => {
+                if (!v || v.isActive === false) return false;
+                if (typeof v.timestampMs === 'number' && (Date.now() - v.timestampMs) > 25000) return false;
+                return true;
+            });
+            if (countEl) countEl.innerText = String(vehiclesArr.length);
+            if (syncEl) syncEl.innerText = `Kemas kini terakhir: ${new Date().toLocaleTimeString('ms-MY')}`;
+
+            let overspeedCount = 0;
+            vehiclesArr.forEach(v => {
+                if ((Number(v.speed) || 0) > appState.allowedSpeedLimit) {
+                    overspeedCount++;
+                }
+            });
+            if (overEl) {
+                overEl.innerText = `Melebihi Had: ${overspeedCount}`;
+                overEl.className = overspeedCount > 0 ? 'text-[11px] font-mono font-bold text-rose-400' : 'text-[11px] font-mono text-slate-400';
+            }
+
+            if (listEl) {
+                if (vehiclesArr.length === 0) {
+                    listEl.innerHTML = `<div class="bg-slate-950 border border-slate-800 rounded-xl p-6 text-center text-xs text-slate-400">Tiada unit peronda aktif buat masa ini. Tekan <strong>Simulasi Armada</strong> atau mulakan GPS di Mod Unit Peronda.</div>`;
+                } else {
+                    listEl.innerHTML = vehiclesArr.map(v => {
+                        const isOver = (Number(v.speed) || 0) > appState.allowedSpeedLimit;
+                        const isSelected = appState.selectedCommandUnitId === v.unitId;
+                        const satCount = v.satellites ?? estimateSatellitesFromAccuracy(v.accuracy).count;
+                        const statusLabel = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'MERONDA');
+                        const statusBadgeClass = v.status === 'sos'
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            : (v.status === 'check'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40');
+
+                        return `
+                            <div onclick="selectCommandVehicle('${v.unitId}')" class="cursor-pointer rounded-xl p-3 border transition ${isSelected ? 'bg-slate-800/90 border-sky-500' : 'bg-slate-950/90 border-slate-800 hover:border-slate-700'} ${isOver ? 'ring-1 ring-rose-500/70' : ''}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="font-bold text-xs text-white">🚓 ${v.unitId} <span class="text-amber-300 font-mono">(${v.plate || '-'})</span></div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusBadgeClass}">${statusLabel}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-1 truncate">Anggota: ${v.officer || '-'}</div>
+                                <div class="text-[11px] text-slate-400 truncate">Sektor: ${v.sector || '-'}</div>
+                                <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono">
+                                    <span class="${isOver ? 'text-rose-400 font-extrabold' : 'text-emerald-400 font-bold'}">
+                                        ${v.speed || 0} km/j ${isOver ? '⚠ HAD!' : ''}
+                                    </span>
+                                    <span class="text-sky-400">Sat: ~${satCount} • ±${v.accuracy ?? '--'}m</span>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            if (!commandMap) return;
+
+            const activeIds = new Set(vehiclesArr.map(v => v.unitId));
+            Object.keys(commandMarkers).forEach(id => {
+                if (!activeIds.has(id)) {
+                    commandMap.removeLayer(commandMarkers[id]);
+                    delete commandMarkers[id];
+                }
+            });
+            Object.keys(commandPolylines).forEach(id => {
+                if (!activeIds.has(id)) {
+                    commandMap.removeLayer(commandPolylines[id]);
+                    delete commandPolylines[id];
+                }
+            });
+
+            for (const v of vehiclesArr) {
+                const latLng = [v.lat, v.lng];
+                const satCount = v.satellites ?? estimateSatellitesFromAccuracy(v.accuracy).count;
+                const isOver = (Number(v.speed) || 0) > appState.allowedSpeedLimit;
+                const popupHtml = `
+                    <div class="space-y-1 text-xs min-w-[210px]">
+                        <div class="font-extrabold text-sm text-white">${v.unitId} <span class="text-amber-300 font-mono">(${v.plate || '-'})</span></div>
+                        <div class="text-slate-300">Anggota: ${v.officer || '-'}</div>
+                        <div class="text-slate-400">Sektor: ${v.sector || '-'}</div>
+                        <div class="pt-1 border-t border-slate-700 font-mono">
+                            Kelajuan: <strong class="${isOver ? 'text-rose-400' : 'text-emerald-400'}">${v.speed || 0} km/j</strong> | Jarak: <span class="text-sky-400">${v.distanceKm || 0} km</span>
+                        </div>
+                        <div class="text-[10px] text-sky-300 font-mono">Satelit: ~${satCount} | Ketepatan: ±${v.accuracy ?? '--'}m</div>
+                        <div class="text-[10px] text-slate-400 font-mono">GPS: ${Number(v.lat).toFixed(5)}, ${Number(v.lng).toFixed(5)}</div>
+                    </div>
+                `;
+
+                if (!commandMarkers[v.unitId]) {
+                    commandMarkers[v.unitId] = L.marker(latLng, {
+                        icon: createVehicleEmojiIcon(v.status)
+                    }).addTo(commandMap).bindPopup(popupHtml, { className: 'custom-dark-popup' });
+                } else {
+                    commandMarkers[v.unitId].setLatLng(latLng);
+                    commandMarkers[v.unitId].setIcon(createVehicleEmojiIcon(v.status));
+                    commandMarkers[v.unitId].setPopupContent(popupHtml);
+                }
+
+                const snappedTrail = await getRoadSnappedCoordinates(v.trail || [latLng]);
+                const trailColor = v.status === 'sos' ? '#ef4444' : '#3b82f6';
+                if (!commandPolylines[v.unitId]) {
+                    commandPolylines[v.unitId] = L.polyline(snappedTrail, {
+                        color: trailColor,
+                        weight: 4.5,
+                        opacity: 0.9
+                    }).addTo(commandMap);
+                } else {
+                    commandPolylines[v.unitId].setLatLngs(snappedTrail);
+                    commandPolylines[v.unitId].setStyle({ color: trailColor });
+                }
+            }
+        }
+
+        function selectCommandVehicle(unitId) {
+            appState.selectedCommandUnitId = unitId;
+            const v = appState.vehicles[unitId];
+            if (v && commandMap) {
+                commandMap.setView([v.lat, v.lng], 15, { animate: true });
+                if (commandMarkers[unitId]) {
+                    commandMarkers[unitId].openPopup();
+                }
+            }
+            refreshCommandCenterUI();
+        }
+
+        function fitAllCommandVehicles() {
+            if (!commandMap) return;
+            const pts = Object.values(appState.vehicles).map(v => [v.lat, v.lng]);
+            if (pts.length > 0) {
+                commandMap.fitBounds(L.latLngBounds(pts), { padding: [40, 40] });
+            }
+        }
+
+        function toggleCommandFleetDemo() {
+            const btn = document.getElementById('btn-fleet-demo');
+            if (appState.fleetDemoInterval) {
+                clearInterval(appState.fleetDemoInterval);
+                appState.fleetDemoInterval = null;
+                btn.innerHTML = '<i class="fa-solid fa-car-on mr-1"></i> Simulasi Armada';
+                showToast('Simulasi armada dihentikan.', 'info');
+                return;
+            }
+
+            const demoUnits = [
+                {
+                    unitId: 'PATROL-01',
+                    plate: 'BAZ3467',
+                    officer: '2300 KP, 3007 KP',
+                    sector: 'Zon Rondaan Pertama - Lambak, Tutong & KB',
+                    status: 'patrol',
+                    baseSpeed: 58,
+                    route: [[4.91409, 114.84192], [4.91780, 114.84750], [4.92250, 114.85310], [4.92690, 114.85920]]
+                },
+                {
+                    unitId: 'PATROL-02',
+                    plate: 'BAJ8821',
+                    officer: '3112 KP, 3190 KP',
+                    sector: 'Zon Kedua - Kiulap & Gadong',
+                    status: 'check',
+                    baseSpeed: 96,
+                    route: [[4.90620, 114.92840], [4.90980, 114.93210], [4.91320, 114.93650], [4.91680, 114.94010]]
+                }
+            ];
+
+            let idx = 0;
+            const stepDemo = () => {
+                demoUnits.forEach((u, uIdx) => {
+                    const pt = u.route[(idx + uIdx) % u.route.length];
+                    const prev = appState.vehicles[u.unitId];
+                    const trail = prev && Array.isArray(prev.trail) ? prev.trail.slice(-79) : [];
+                    trail.push(pt);
+                    const spd = idx % 3 === 1 && uIdx === 1 ? appState.allowedSpeedLimit + 22 : u.baseSpeed;
+                    appState.vehicles[u.unitId] = {
+                        unitId: u.unitId,
+                        plate: u.plate,
+                        officer: u.officer,
+                        sector: u.sector,
+                        status: u.status,
+                        lat: pt[0],
+                        lng: pt[1],
+                        speed: spd,
+                        speedLimit: appState.allowedSpeedLimit,
+                        accuracy: 8 + (uIdx * 5),
+                        satellites: 11 - uIdx,
+                        distanceKm: Number(((prev?.distanceKm || 0) + 0.45).toFixed(2)),
+                        updatedAt: new Date().toLocaleTimeString('ms-MY'),
+                        timestampMs: Date.now(),
+                        trail
+                    };
+                });
+                idx++;
+                refreshCommandCenterUI();
+            };
+
+            stepDemo();
+            appState.fleetDemoInterval = setInterval(stepDemo, 2500);
+            btn.innerHTML = '<i class="fa-solid fa-stop mr-1"></i> Henti Simulasi';
+            showToast('Simulasi armada aktif.', 'success');
+        }
+
+        function clearCommandTrails() {
+            Object.values(appState.vehicles).forEach(v => {
+                v.trail = [[v.lat, v.lng]];
+            });
+            appState.roadSnapCache.clear();
+            refreshCommandCenterUI();
+            showToast('Jejak laluan kenderaan telah dikosongkan.', 'info');
+        }
+
+        function exportCommandCSV() {
+            const rows = Object.values(appState.vehicles);
+            if (!rows.length) {
+                showToast('Tiada data unit untuk dieksport.', 'warning');
+                return;
+            }
+            const headers = ['UnitID', 'NoPlat', 'Anggota', 'Sektor', 'Status', 'Kelajuan_kmj', 'HadLaju_kmj', 'Satelit', 'Ketepatan_m', 'Jarak_km', 'Latitude', 'Longitude', 'Masa'];
+            const csvLines = [headers.join(',')];
+            rows.forEach(r => {
+                csvLines.push([
+                    `"${r.unitId}"`, `"${r.plate}"`, `"${r.officer}"`, `"${r.sector}"`,
+                    `"${r.status}"`, r.speed, r.speedLimit || appState.allowedSpeedLimit,
+                    r.satellites ?? '', r.accuracy ?? '', r.distanceKm ?? 0,
+                    r.lat, r.lng, `"${r.updatedAt}"`
+                ].join(','));
+            });
+            const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Armada_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            showToast('CSV armada berjaya dimuat turun.', 'success');
+        }
+
+        function syncAuditLogsFromVehicles() {
+            const nowMs = Date.now();
+            const vehiclesArr = Object.values(appState.vehicles || {}).filter(v => {
+                if (!v || v.isActive === false) return false;
+                if (typeof v.timestampMs === 'number' && (nowMs - v.timestampMs) > 15000) return false;
+                return true;
+            });
+            if (!vehiclesArr.length) return;
+            const nowStr = new Date().toLocaleTimeString('ms-MY');
+            let added = false;
+            vehiclesArr.forEach(v => {
+                const lastLogForUnit = appState.auditLogs.find(l => l.unitId === v.unitId);
+                if (lastLogForUnit && lastLogForUnit.sourceTimestampMs && lastLogForUnit.sourceTimestampMs === v.timestampMs) {
+                    return;
+                }
+                const satCount = v.satellites ?? estimateSatellitesFromAccuracy(v.accuracy).count;
+                appState.auditLogs.unshift({
+                    id: `${v.unitId}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+                    sourceTimestampMs: v.timestampMs || nowMs,
+                    time: nowStr,
+                    unitId: v.unitId,
+                    plate: v.plate || '-',
+                    status: v.status || 'patrol',
+                    speed: Number(v.speed) || 0,
+                    speedLimit: appState.allowedSpeedLimit,
+                    satellites: satCount,
+                    accuracy: v.accuracy ?? '--',
+                    lat: v.lat,
+                    lng: v.lng
+                });
+                added = true;
+            });
+            if (!added) return;
+            appState.auditLogs = appState.auditLogs.slice(0, 400);
+            try {
+                localStorage.setItem('spss_audit_logs', JSON.stringify(appState.auditLogs));
+            } catch (e) {}
+            if (appState.mode === 'command') {
+                renderAuditLogs();
+            }
+        }
+
+        function getFilteredAuditLogs() {
+            const filterVal = document.getElementById('audit-unit-filter')?.value || 'ALL';
+            if (filterVal === 'ALL') return appState.auditLogs;
+            return appState.auditLogs.filter(l => l.unitId === filterVal);
+        }
+
+        function renderAuditLogs() {
+            const selectEl = document.getElementById('audit-unit-filter');
+            const tbody = document.getElementById('audit-log-tbody');
+            const slider = document.getElementById('audit-replay-slider');
+            const counter = document.getElementById('audit-replay-counter');
+
+            if (selectEl) {
+                const current = selectEl.value;
+                const units = Array.from(new Set(appState.auditLogs.map(l => l.unitId)));
+                selectEl.innerHTML = `<option value="ALL">Semua Unit (${appState.auditLogs.length})</option>` +
+                    units.map(u => `<option value="${u}">${u}</option>`).join('');
+                if (units.includes(current) || current === 'ALL') {
+                    selectEl.value = current;
+                }
+            }
+
+            const filtered = getFilteredAuditLogs();
+            if (slider) {
+                slider.max = String(Math.max(0, filtered.length - 1));
+                slider.value = String(Math.min(appState.replayIndex, Math.max(0, filtered.length - 1)));
+            }
+            if (counter) {
+                counter.innerText = `${filtered.length ? Math.min(appState.replayIndex + 1, filtered.length) : 0} / ${filtered.length} titik`;
+            }
+
+            if (!tbody) return;
+            if (!filtered.length) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada rekod log audit.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.slice(0, 60).map(l => {
+                const limit = l.speedLimit || appState.allowedSpeedLimit;
+                const isOver = Number(l.speed) > limit;
+                return `
+                    <tr class="${isOver ? 'bg-rose-950/30' : ''}">
+                        <td class="py-2 px-3 font-mono text-slate-300">${l.time}</td>
+                        <td class="py-2 px-3 font-semibold text-white">${l.unitId} <span class="text-amber-300 font-mono text-[11px]">(${l.plate})</span></td>
+                        <td class="py-2 px-3 uppercase text-[11px] font-bold ${l.status === 'sos' ? 'text-rose-400' : (l.status === 'check' ? 'text-amber-300' : 'text-emerald-400')}">${l.status}</td>
+                        <td class="py-2 px-3 font-mono ${isOver ? 'text-rose-400 font-extrabold' : 'text-emerald-400'}">${l.speed} km/j ${isOver ? `(>${limit})` : ''}</td>
+                        <td class="py-2 px-3 font-mono text-sky-300">~${l.satellites} sat • ±${l.accuracy}m</td>
+                        <td class="py-2 px-3 font-mono text-slate-400">${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function stopAuditReplay() {
+            if (appState.replayTimer) {
+                clearInterval(appState.replayTimer);
+                appState.replayTimer = null;
+            }
+            const btn = document.getElementById('btn-audit-replay');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Main Replay';
+        }
+
+        function toggleAuditReplay() {
+            const filtered = getFilteredAuditLogs().slice().reverse();
+            if (filtered.length < 2) {
+                showToast('Sekurang-kurangnya 2 titik log diperlukan untuk Replay.', 'warning');
+                return;
+            }
+            if (appState.replayTimer) {
+                stopAuditReplay();
+                return;
+            }
+            initCommandMap();
+            const btn = document.getElementById('btn-audit-replay');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i> Jeda Replay';
+
+            const intervalMs = Math.max(250, Math.round(900 / appState.replaySpeedMultiplier));
+            appState.replayTimer = setInterval(() => {
+                if (appState.replayIndex >= filtered.length) {
+                    appState.replayIndex = 0;
+                }
+                const pt = filtered[appState.replayIndex];
+                if (pt && commandMap) {
+                    const pos = [pt.lat, pt.lng];
+                    if (!replayMarker) {
+                        replayMarker = L.marker(pos, { icon: createVehicleEmojiIcon('patrol', true) }).addTo(commandMap);
+                    } else {
+                        replayMarker.setLatLng(pos);
+                    }
+                    commandMap.panTo(pos);
+                }
+                document.getElementById('audit-replay-counter').innerText = `${appState.replayIndex + 1} / ${filtered.length} titik`;
+                document.getElementById('audit-replay-slider').value = String(appState.replayIndex);
+                appState.replayIndex++;
+            }, intervalMs);
+        }
+
+        function cycleAuditReplaySpeed() {
+            const speeds = [1, 2, 4];
+            const nextIdx = (speeds.indexOf(appState.replaySpeedMultiplier) + 1) % speeds.length;
+            appState.replaySpeedMultiplier = speeds[nextIdx];
+            const btn = document.getElementById('btn-replay-speed');
+            if (btn) btn.innerText = `${appState.replaySpeedMultiplier}x`;
+            if (appState.replayTimer) {
+                stopAuditReplay();
+                toggleAuditReplay();
+            }
+        }
+
+        function scrubAuditReplay(val) {
+            appState.replayIndex = Number(val) || 0;
+            const filtered = getFilteredAuditLogs().slice().reverse();
+            document.getElementById('audit-replay-counter').innerText = `${filtered.length ? appState.replayIndex + 1 : 0} / ${filtered.length} titik`;
+            const pt = filtered[appState.replayIndex];
+            if (pt && commandMap) {
+                const pos = [pt.lat, pt.lng];
+                if (!replayMarker) {
+                    replayMarker = L.marker(pos, { icon: createVehicleEmojiIcon('patrol', true) }).addTo(commandMap);
+                } else {
+                    replayMarker.setLatLng(pos);
+                }
+                commandMap.panTo(pos);
+            }
+        }
+
+        function exportAuditLogsCSV() {
+            if (!appState.auditLogs.length) {
+                showToast('Tiada log audit untuk dieksport.', 'warning');
+                return;
+            }
+            const lines = ['Masa,UnitID,NoPlat,Status,Kelajuan_kmj,HadLaju_kmj,Satelit,Ketepatan_m,Latitude,Longitude'];
+            appState.auditLogs.forEach(l => {
+                lines.push(`"${l.time}","${l.unitId}","${l.plate}","${l.status}",${l.speed},${l.speedLimit || appState.allowedSpeedLimit},${l.satellites},${l.accuracy},${l.lat},${l.lng}`);
+            });
+            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Log_Audit_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            showToast('Log Audit CSV dimuat turun.', 'success');
+        }
+
+        function clearAuditLogs() {
+            stopAuditReplay();
+            appState.auditLogs = [];
+            appState.replayIndex = 0;
+            localStorage.removeItem('spss_audit_logs');
+            if (replayMarker && commandMap) {
+                commandMap.removeLayer(replayMarker);
+                replayMarker = null;
+            }
+            renderAuditLogs();
+            showToast('Log audit telah dikosongkan.', 'info');
+        }
+
+        function switchMode(mode) {
+            appState.mode = mode;
+            const patrolView = document.getElementById('view-patrol');
+            const commandView = document.getElementById('view-command');
+            const btnPatrol = document.getElementById('btn-mode-patrol');
+            const btnCommand = document.getElementById('btn-mode-command');
+            const rolePill = document.getElementById('role-badge-pill');
+
+            if (mode === 'patrol') {
+                patrolView.classList.remove('hidden');
+                commandView.classList.add('hidden');
+                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition flex items-center gap-1.5';
+                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
+                if (rolePill) {
+                    rolePill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600/20 text-blue-300 border border-blue-500/40 flex items-center gap-1.5';
+                    rolePill.innerHTML = '<i class="fa-solid fa-car-side"></i> Unit Peronda (HP)';
+                }
+                initPatrolMap();
+                setTimeout(() => patrolMap && patrolMap.invalidateSize(), 60);
+            } else {
+                patrolView.classList.add('hidden');
+                commandView.classList.remove('hidden');
+                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white transition flex items-center gap-1.5';
+                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
+                if (rolePill) {
+                    rolePill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 flex items-center gap-1.5';
+                    rolePill.innerHTML = '<i class="fa-solid fa-tower-broadcast"></i> Command Centre SPSS';
+                }
+                initCommandMap();
+                refreshCommandCenterUI();
+                renderAuditLogs();
+            }
+        }
+
+        function openCloudModal() {
+            document.getElementById('cloud-db-url').value = appState.cloud.dbUrl || '';
+            document.getElementById('cloud-room-key').value = appState.cloud.roomKey || 'spss_patrol_fleet';
+            document.getElementById('cloud-modal').classList.remove('hidden');
+        }
+
+        function closeCloudModal() {
+            document.getElementById('cloud-modal').classList.add('hidden');
+        }
+
+        function updateCloudStatusUI() {
+            const pill = document.getElementById('cloud-status-pill');
+            if (!pill) return;
+            if (appState.cloud.enabled && appState.cloud.dbUrl) {
+                pill.innerText = `Cloud: ${appState.cloud.roomKey}`;
+                pill.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            } else {
+                pill.innerText = 'Lokal';
+                pill.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+            }
+        }
+
+        function saveCloudConfig() {
+            const dbUrl = (document.getElementById('cloud-db-url').value || '').trim().replace(/\/+$/, '');
+            const roomKey = sanitizeCloudKey(document.getElementById('cloud-room-key').value);
+            if (!dbUrl) {
+                showToast('Sila masukkan URL Realtime Database.', 'warning');
+                return;
+            }
+            appState.cloud = { enabled: true, dbUrl, roomKey };
+            localStorage.setItem('spss_cloud_config', JSON.stringify(appState.cloud));
+            updateCloudStatusUI();
+            startCloudSyncLoop();
+            closeCloudModal();
+            showToast('Penyelarasan Cloud diaktifkan.', 'success');
+        }
+
+        function clearCloudConfig() {
+            appState.cloud.enabled = false;
+            localStorage.setItem('spss_cloud_config', JSON.stringify(appState.cloud));
+            updateCloudStatusUI();
+            closeCloudModal();
+            showToast('Penyelarasan Cloud dihentikan.', 'info');
+        }
+
+        async function pushCloudVehicle(record) {
+            if (!appState.cloud.enabled || !appState.cloud.dbUrl) return;
+            try {
+                const url = `${appState.cloud.dbUrl}/${appState.cloud.roomKey}/vehicles/${encodeURIComponent(record.unitId)}.json`;
+                await fetch(url, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(record)
+                });
+            } catch (e) {}
+        }
+
+        async function removeCloudVehicle(unitId) {
+            if (!appState.cloud.enabled || !appState.cloud.dbUrl || !unitId) return;
+            try {
+                const url = `${appState.cloud.dbUrl}/${appState.cloud.roomKey}/vehicles/${encodeURIComponent(unitId)}.json`;
+                await fetch(url, { method: 'DELETE' });
+            } catch (e) {}
+        }
+
+        async function pullCloudState() {
+            if (!appState.cloud.enabled || !appState.cloud.dbUrl) return;
+            try {
+                const base = `${appState.cloud.dbUrl}/${appState.cloud.roomKey}`;
+                const [vRes, lRes] = await Promise.all([
+                    fetch(`${base}/vehicles.json`),
+                    fetch(`${base}/config/allowedSpeedLimit.json`)
+                ]);
+                if (lRes.ok) {
+                    const remoteLimit = await lRes.json();
+                    if (typeof remoteLimit === 'number' && remoteLimit >= 20 && remoteLimit <= 220 && remoteLimit !== appState.allowedSpeedLimit) {
+                        setAllowedSpeedLimit(remoteLimit, 'cloud');
+                    }
+                }
+                if (vRes.ok) {
+                    const remoteVehicles = await vRes.json();
+                    const myUnitId = getPatrolProfile().unitId;
+                    const nowMs = Date.now();
+                    if (remoteVehicles && typeof remoteVehicles === 'object') {
+                        Object.entries(remoteVehicles).forEach(([uid, data]) => {
+                            if (!data || !data.unitId) return;
+                            const isStale = typeof data.timestampMs === 'number' && (nowMs - data.timestampMs) > 25000;
+                            if (data.isActive === false || isStale) {
+                                if (!appState.watchId || uid !== myUnitId) {
+                                    delete appState.vehicles[uid];
+                                }
+                                return;
+                            }
+                            if (!appState.watchId || uid !== myUnitId) {
+                                appState.vehicles[uid] = data;
+                            }
+                        });
+                    } else {
+                        Object.keys(appState.vehicles).forEach(uid => {
+                            if (!appState.watchId || uid !== myUnitId) {
+                                delete appState.vehicles[uid];
+                            }
+                        });
+                    }
+                    if (appState.mode === 'command') {
+                        refreshCommandCenterUI();
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function startCloudSyncLoop() {
+            if (appState.cloudSyncInterval) clearInterval(appState.cloudSyncInterval);
+            if (!appState.cloud.enabled || !appState.cloud.dbUrl) return;
+            pullCloudState();
+            appState.cloudSyncInterval = setInterval(pullCloudState, 2500);
+        }
+
+        window.addEventListener('load', () => {
+            updateLiveClock();
+            setInterval(updateLiveClock, 1000);
+            loadPatrolProfile();
+            setAllowedSpeedLimit(appState.allowedSpeedLimit, 'init');
+            updateCloudStatusUI();
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const requestedMode = (urlParams.get('mode') || '').toLowerCase();
+            if (requestedMode === 'command' || requestedMode === 'hq' || requestedMode === 'cc') {
+                switchMode('command');
+            } else if (requestedMode === 'admin') {
+                document.getElementById('mode-switcher-group')?.classList.remove('hidden');
+                document.getElementById('role-badge-pill')?.classList.add('hidden');
+                switchMode('patrol');
+            } else {
+                switchMode('patrol');
+            }
+
+            renderAuditLogs();
+            startCloudSyncLoop();
+
+            if (appState.auditLogInterval) clearInterval(appState.auditLogInterval);
+            appState.auditLogInterval = setInterval(syncAuditLogsFromVehicles, 5000);
+        });
+    </script>
+</body>
+</html>
