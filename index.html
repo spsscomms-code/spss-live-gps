@@ -102,6 +102,10 @@
                     <i class="fa-solid fa-car-side"></i> Unit Peronda (HP)
                 </span>
 
+                <button type="button" id="btn-fullscreen" onclick="toggleFullScreen()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition" title="Skrin Penuh">
+                    <i class="fa-solid fa-expand text-emerald-400"></i> <span id="btn-fullscreen-label">Skrin Penuh</span>
+                </button>
+
                 <button type="button" onclick="openCloudModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
                     <i class="fa-solid fa-cloud text-sky-400"></i> Cloud
                 </button>
@@ -539,6 +543,46 @@
                 ' • ' + now.toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         }
 
+        function updateFullscreenButtonUI() {
+            const btn = document.getElementById('btn-fullscreen');
+            const label = document.getElementById('btn-fullscreen-label');
+            const icon = btn?.querySelector('i');
+            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            if (label) label.innerText = isFs ? 'Keluar Skrin Penuh' : 'Skrin Penuh';
+            if (icon) {
+                icon.className = isFs ? 'fa-solid fa-compress text-amber-400' : 'fa-solid fa-expand text-emerald-400';
+            }
+            setTimeout(() => {
+                if (patrolMap) patrolMap.invalidateSize();
+                if (commandMap) commandMap.invalidateSize();
+            }, 120);
+        }
+
+        async function toggleFullScreen() {
+            const docEl = document.documentElement;
+            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            try {
+                if (!isFs) {
+                    if (docEl.requestFullscreen) {
+                        await docEl.requestFullscreen();
+                    } else if (docEl.webkitRequestFullscreen) {
+                        await docEl.webkitRequestFullscreen();
+                    }
+                } else {
+                    if (document.exitFullscreen) {
+                        await document.exitFullscreen();
+                    } else if (document.webkitExitFullscreen) {
+                        await document.webkitExitFullscreen();
+                    }
+                }
+            } catch (err) {
+                showToast('Mod skrin penuh tidak disokong pada tetingkap ini.', 'warning');
+            }
+        }
+
+        document.addEventListener('fullscreenchange', updateFullscreenButtonUI);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenButtonUI);
+
         async function requestScreenWakeLock() {
             try {
                 if ('wakeLock' in navigator && !appState.wakeLock) {
@@ -852,8 +896,15 @@
 
             const satInfo = estimateSatellitesFromAccuracy(accuracyMeters, Boolean(appState.simInterval));
             const prevEntry = appState.vehicles[profile.unitId];
-            const trail = prevEntry && Array.isArray(prevEntry.trail) ? prevEntry.trail.slice(-79) : [];
-            trail.push([lat, lng]);
+            const prevTrail = prevEntry && Array.isArray(prevEntry.trail) ? prevEntry.trail : [];
+            const lastPt = prevTrail.length ? prevTrail[prevTrail.length - 1] : null;
+            const movedEnough = !lastPt || haversineKm(lastPt[0], lastPt[1], lat, lng) >= 0.005;
+            const trail = prevTrail.slice(-1199);
+            if (movedEnough) {
+                trail.push([lat, lng]);
+            } else if (trail.length > 0) {
+                trail[trail.length - 1] = [lat, lng];
+            }
 
             const vehicleRecord = {
                 unitId: profile.unitId,
@@ -1045,13 +1096,17 @@
 
         async function getRoadSnappedCoordinates(trail) {
             if (!Array.isArray(trail) || trail.length < 2) return trail || [];
-            const sampled = trail.slice(-25);
-            const key = sampled.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';');
+            // Kekalkan keseluruhan laluan syif dari mula hingga akhir (sehingga 1,200 titik)
+            const fullTrail = trail.slice(-1200);
+            const recentSegment = fullTrail.slice(-20);
+            const earlierSegment = fullTrail.slice(0, Math.max(0, fullTrail.length - 20));
+
+            const key = recentSegment.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';');
             if (appState.roadSnapCache.has(key)) {
-                return appState.roadSnapCache.get(key);
+                return earlierSegment.concat(appState.roadSnapCache.get(key));
             }
             try {
-                const coordsParam = sampled.map(p => `${p[1]},${p[0]}`).join(';');
+                const coordsParam = recentSegment.map(p => `${p[1]},${p[0]}`).join(';');
                 const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson`);
                 if (!resp.ok) throw new Error('OSRM response not ok');
                 const data = await resp.json();
@@ -1060,14 +1115,14 @@
                     const latLngs = coords.map(c => [c[1], c[0]]);
                     appState.roadSnapCache.set(key, latLngs);
                     const statusEl = document.getElementById('cc-road-snap-status');
-                    if (statusEl) statusEl.innerText = 'Padanan Jalan Raya: OSRM Aktif';
-                    return latLngs;
+                    if (statusEl) statusEl.innerText = `Padanan Jalan Raya: OSRM Aktif (${fullTrail.length} titik jejak)`;
+                    return earlierSegment.concat(latLngs);
                 }
             } catch (e) {
                 const statusEl = document.getElementById('cc-road-snap-status');
-                if (statusEl) statusEl.innerText = 'Padanan Jalan Raya: Mod Koordinat Terus';
+                if (statusEl) statusEl.innerText = `Padanan Jalan Raya: Jejak Penuh (${fullTrail.length} titik)`;
             }
-            return sampled;
+            return fullTrail;
         }
 
         async function refreshCommandCenterUI() {
@@ -1248,7 +1303,7 @@
                 demoUnits.forEach((u, uIdx) => {
                     const pt = u.route[(idx + uIdx) % u.route.length];
                     const prev = appState.vehicles[u.unitId];
-                    const trail = prev && Array.isArray(prev.trail) ? prev.trail.slice(-79) : [];
+                    const trail = prev && Array.isArray(prev.trail) ? prev.trail.slice(-1199) : [];
                     trail.push(pt);
                     const spd = idx % 3 === 1 && uIdx === 1 ? appState.allowedSpeedLimit + 22 : u.baseSpeed;
                     appState.vehicles[u.unitId] = {
@@ -1605,6 +1660,18 @@
             try {
                 const url = `${appState.cloud.dbUrl}/${appState.cloud.roomKey}/vehicles/${encodeURIComponent(unitId)}.json`;
                 await fetch(url, { method: 'DELETE' });
+            } catch (e) {}
+        }
+
+        async function pushCloudSpeedLimit(limitKmh) {
+            if (!appState.cloud.enabled || !appState.cloud.dbUrl) return;
+            try {
+                const url = `${appState.cloud.dbUrl}/${appState.cloud.roomKey}/config/allowedSpeedLimit.json`;
+                await fetch(url, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(Number(limitKmh))
+                });
             } catch (e) {}
         }
 
