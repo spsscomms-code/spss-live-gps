@@ -1780,42 +1780,6 @@
 
         function applyPopoutMonitorLayout() {
             if (!appState.isPopoutMonitor) return;
-            document.getElementById('cc-top-controls-panel')?.classList.add('hidden');
-            document.getElementById('cc-fleet-list-card')?.classList.add('hidden');
-            document.getElementById('cc-audit-log-panel')?.classList.add('hidden');
-            document.querySelector('footer')?.classList.add('hidden');
-            document.getElementById('btn-popout-fit')?.classList.remove('hidden');
-
-            const mainEl = document.querySelector('main');
-            if (mainEl) {
-                mainEl.classList.remove('max-w-7xl', 'p-4');
-                mainEl.classList.add('max-w-full', 'p-2');
-            }
-            const gridEl = document.getElementById('cc-map-fleet-grid');
-            if (gridEl) {
-                gridEl.classList.remove('lg:grid-cols-12');
-                gridEl.classList.add('grid-cols-1');
-            }
-            const mapCard = document.getElementById('cc-map-card');
-            if (mapCard) {
-                mapCard.classList.remove('lg:col-span-8');
-                mapCard.classList.add('w-full');
-            }
-            const mapEl = document.getElementById('command-map');
-            if (mapEl) {
-                mapEl.style.height = 'calc(100vh - 145px)';
-            }
-            setTimeout(() => {
-                if (commandMap) {
-                    commandMap.invalidateSize();
-                    fitAllCommandVehicles();
-                }
-            }, 180);
-        }
-        }
-
-        function applyPopoutMonitorLayout() {
-            if (!appState.isPopoutMonitor) return;
             document.querySelector('header')?.classList.add('hidden');
             document.getElementById('cc-top-controls-panel')?.classList.add('hidden');
             document.getElementById('cc-fleet-list-card')?.classList.add('hidden');
