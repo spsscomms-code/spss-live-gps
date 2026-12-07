@@ -600,6 +600,7 @@
         let commandMarkers = {};
         let commandPolylines = {};
         let replayMarker = null;
+        let replayTrailLine = null;
 
         function createTileLayerWithFallback(theme = 'streets') {
             if (theme === 'dark') {
@@ -1741,127 +1742,296 @@
                 commandMap.removeLayer(replayMarker);
                 replayMarker = null;
             }
+            if (replayTrailLine && commandMap) {
+                commandMap.removeLayer(replayTrailLine);
+                replayTrailLine = null;
+            }
             renderAuditLogs();
             showToast('Log audit telah dikosongkan.', 'info');
         }
 
-        function switchMode(mode) {
-            if (mode === 'command' && !appState.commandUnlocked) {
-                appState.pendingModeSwitch = 'command';
-                document.getElementById('cc-pin-input').value = '';
-                document.getElementById('pin-modal').classList.remove('hidden');
-                setTimeout(() => document.getElementById('cc-pin-input')?.focus(), 80);
+        function updateReplayPositionOnMap(pointsChronological, index) {
+            if (!commandMap || !Array.isArray(pointsChronological) || !pointsChronological.length) return;
+            const safeIdx = Math.max(0, Math.min(index, pointsChronological.length - 1));
+            const slicePts = pointsChronological.slice(0, safeIdx + 1).map(p => [Number(p.lat), Number(p.lng)]);
+            const currentPt = pointsChronological[safeIdx];
+            const pos = [Number(currentPt.lat), Number(currentPt.lng)];
+
+            if (!replayTrailLine) {
+                replayTrailLine = L.polyline(slicePts, {
+                    color: '#2563eb',
+                    weight: 5,
+                    opacity: 0.95,
+                    dashArray: '8, 6'
+                }).addTo(commandMap);
+            } else {
+                replayTrailLine.setLatLngs(slicePts);
+            }
+
+            if (!replayMarker) {
+                replayMarker = L.marker(pos, { icon: createVehicleEmojiIcon('patrol', true) })
+                    .addTo(commandMap)
+                    .bindPopup('', { className: 'custom-dark-popup' });
+            } else {
+                replayMarker.setLatLng(pos);
+            }
+
+            replayMarker.setPopupContent(`
+                <div class="space-y-1 text-xs min-w-[190px]">
+                    <div class="font-extrabold text-sky-300">REPLAY: ${escapeHtml(currentPt.unitId)} (${escapeHtml(currentPt.plate)})</div>
+                    <div class="text-slate-300 font-mono">Masa: ${escapeHtml(currentPt.time)} • ${Number(currentPt.speed) || 0} km/j</div>
+                    <div class="text-slate-400 font-mono text-[10px]">Sat: ~${Number(currentPt.satellites) || 0} | GPS: ${Number(currentPt.lat).toFixed(5)}, ${Number(currentPt.lng).toFixed(5)}</div>
+                </div>
+            `);
+            commandMap.panTo(pos, { animate: true });
+        }
+
+        function stopAuditReplay() {
+            if (appState.replayTimer) {
+                clearInterval(appState.replayTimer);
+                appState.replayTimer = null;
+            }
+            const btn = document.getElementById('btn-audit-replay');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Main Replay';
+        }
+
+        function toggleAuditReplay() {
+            const filtered = getFilteredAuditLogs().slice().reverse();
+            if (filtered.length < 2) {
+                showToast('Sekurang-kurangnya 2 titik log diperlukan untuk Replay.', 'warning');
                 return;
             }
+            if (appState.replayTimer) {
+                stopAuditReplay();
+                return;
+            }
+            initCommandMap();
+            if (appState.replayIndex >= filtered.length) {
+                appState.replayIndex = 0;
+            }
+            const btn = document.getElementById('btn-audit-replay');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i> Jeda Replay';
 
-            appState.mode = mode;
-            const patrolView = document.getElementById('view-patrol');
-            const commandView = document.getElementById('view-command');
-            const btnPatrol = document.getElementById('btn-mode-patrol');
-            const btnCommand = document.getElementById('btn-mode-command');
-            const rolePill = document.getElementById('role-badge-pill');
+            const intervalMs = Math.max(250, Math.round(900 / appState.replaySpeedMultiplier));
+            updateReplayPositionOnMap(filtered, appState.replayIndex);
+            document.getElementById('audit-replay-counter').innerText = `${appState.replayIndex + 1} / ${filtered.length} titik`;
+            document.getElementById('audit-replay-slider').value = String(appState.replayIndex);
 
-            if (mode === 'patrol') {
-                patrolView.classList.remove('hidden');
-                commandView.classList.add('hidden');
-                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition flex items-center gap-1.5';
-                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
-                if (rolePill) {
-                    rolePill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600/20 text-blue-300 border border-blue-500/40 flex items-center gap-1.5';
-                    rolePill.innerHTML = '<i class="fa-solid fa-car-side"></i> Unit Peronda (HP)';
+            appState.replayTimer = setInterval(() => {
+                appState.replayIndex++;
+                if (appState.replayIndex >= filtered.length) {
+                    appState.replayIndex = filtered.length - 1;
+                    updateReplayPositionOnMap(filtered, appState.replayIndex);
+                    stopAuditReplay();
+                    showToast('Replay laluan audit selesai.', 'success');
+                    return;
                 }
-                initPatrolMap();
-                setTimeout(() => patrolMap && patrolMap.invalidateSize(), 60);
-            } else {
-                patrolView.classList.add('hidden');
-                commandView.classList.remove('hidden');
-                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white transition flex items-center gap-1.5';
-                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
-                if (rolePill) {
-                    rolePill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 flex items-center gap-1.5';
-                    rolePill.innerHTML = '<i class="fa-solid fa-tower-broadcast"></i> Command Centre SPSS';
-                }
-                initCommandMap();
-                refreshCommandCenterUI();
-                renderAuditLogs();
-                applyPopoutMonitorLayout();
+                updateReplayPositionOnMap(filtered, appState.replayIndex);
+                document.getElementById('audit-replay-counter').innerText = `${appState.replayIndex + 1} / ${filtered.length} titik`;
+                document.getElementById('audit-replay-slider').value = String(appState.replayIndex);
+            }, intervalMs);
+        }
+
+        function cycleAuditReplaySpeed() {
+            const speeds = [1, 2, 4];
+            const nextIdx = (speeds.indexOf(appState.replaySpeedMultiplier) + 1) % speeds.length;
+            appState.replaySpeedMultiplier = speeds[nextIdx];
+            const btn = document.getElementById('btn-replay-speed');
+            if (btn) btn.innerText = `${appState.replaySpeedMultiplier}x`;
+            if (appState.replayTimer) {
+                stopAuditReplay();
+                toggleAuditReplay();
             }
         }
 
-        function verifyCommandPin() {
-            const val = (document.getElementById('cc-pin-input')?.value || '').trim();
-            if (val === appState.commandPin) {
-                appState.commandUnlocked = true;
-                sessionStorage.setItem('spss_cc_unlocked', '1');
-                document.getElementById('pin-modal').classList.add('hidden');
-                showToast('Akses Command Centre disahkan.', 'success');
-                switchMode(appState.pendingModeSwitch || 'command');
-            } else {
-                showToast('Kod PIN salah! Sila cuba lagi.', 'error');
-            }
+        function scrubAuditReplay(val) {
+            stopAuditReplay();
+            appState.replayIndex = Number(val) || 0;
+            const filtered = getFilteredAuditLogs().slice().reverse();
+            document.getElementById('audit-replay-counter').innerText = `${filtered.length ? appState.replayIndex + 1 : 0} / ${filtered.length} titik`;
+            updateReplayPositionOnMap(filtered, appState.replayIndex);
         }
 
-        function cancelCommandPin() {
-            document.getElementById('pin-modal').classList.add('hidden');
-            appState.pendingModeSwitch = null;
-            if (appState.mode !== 'patrol') {
-                switchMode('patrol');
+        function exportAuditLogsCSV() {
+            if (!appState.auditLogs.length) {
+                showToast('Tiada log audit untuk dieksport.', 'warning');
+                return;
             }
+            const lines = ['Masa,UnitID,NoPlat,Status,Kelajuan_kmj,HadLaju_kmj,Satelit,Ketepatan_m,Latitude,Longitude'];
+            appState.auditLogs.forEach(l => {
+                lines.push(`"${l.time}","${l.unitId}","${l.plate}","${l.status}",${l.speed},${l.speedLimit || appState.allowedSpeedLimit},${l.satellites},${l.accuracy},${l.lat},${l.lng}`);
+            });
+            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Log_Audit_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            showToast('Log Audit CSV dimuat turun.', 'success');
         }
 
-        function openSecondMonitorMap() {
-            appState.commandUnlocked = true;
-            sessionStorage.setItem('spss_cc_unlocked', '1');
-            const url = new URL(window.location.href);
-            url.searchParams.set('mode', 'command');
-            url.searchParams.set('popout', '1');
-            const win = window.open(url.toString(), 'SPSS_Map_Monitor_2', 'width=1366,height=860,menubar=no,toolbar=no,location=no,status=no');
-            if (!win) {
-                showToast('Pop-up disekat pelayar. Gunakan butang Skrin Penuh di atas.', 'warning');
-            } else {
-                showToast('Tetingkap Peta Monitor 2 (Peta Penuh) dibuka.', 'info');
+        function clearAuditLogs() {
+            stopAuditReplay();
+            appState.auditLogs = [];
+            appState.replayIndex = 0;
+            localStorage.removeItem('spss_audit_logs');
+            if (replayMarker && commandMap) {
+                commandMap.removeLayer(replayMarker);
+                replayMarker = null;
             }
+            if (replayTrailLine && commandMap) {
+                commandMap.removeLayer(replayTrailLine);
+                replayTrailLine = null;
+            }
+            renderAuditLogs();
+            showToast('Log audit telah dikosongkan.', 'info');
         }
 
         function applyPopoutMonitorLayout() {
             if (!appState.isPopoutMonitor) return;
-            document.querySelector('header')?.classList.add('hidden');
-            document.getElementById('cc-top-controls-panel')?.classList.add('hidden');
-            document.getElementById('cc-fleet-list-card')?.classList.add('hidden');
-            document.getElementById('cc-audit-log-panel')?.classList.add('hidden');
-            document.querySelector('footer')?.classList.add('hidden');
-            document.getElementById('btn-popout-fit')?.classList.remove('hidden');
-            document.getElementById('popout-unit-select')?.classList.remove('hidden');
-
+            const headerEl = document.querySelector('header');
+            const footerEl = document.querySelector('footer');
             const mainEl = document.querySelector('main');
-            if (mainEl) {
-                mainEl.classList.remove('max-w-7xl', 'p-4', 'space-y-5');
-                mainEl.classList.add('max-w-full', 'p-0', 'm-0');
-            }
-            const viewCmd = document.getElementById('view-command');
-            if (viewCmd) {
-                viewCmd.classList.remove('space-y-4');
-            }
-            const gridEl = document.getElementById('cc-map-fleet-grid');
-            if (gridEl) {
-                gridEl.classList.remove('lg:grid-cols-12', 'gap-4');
-                gridEl.classList.add('grid-cols-1');
-            }
+            const topPanel = document.getElementById('cc-top-controls-panel');
+            const fleetCard = document.getElementById('cc-fleet-list-card');
+            const auditPanel = document.getElementById('cc-audit-log-panel');
             const mapCard = document.getElementById('cc-map-card');
-            if (mapCard) {
-                mapCard.classList.remove('lg:col-span-8', 'rounded-2xl', 'p-4', 'border');
-                mapCard.classList.add('w-full', 'p-2', 'rounded-none', 'border-0');
-            }
+            const mapFleetGrid = document.getElementById('cc-map-fleet-grid');
+            const popoutSelect = document.getElementById('popout-unit-select');
+            const popoutFitBtn = document.getElementById('btn-popout-fit');
             const mapEl = document.getElementById('command-map');
-            if (mapEl) {
-                mapEl.style.height = 'calc(100vh - 64px)';
+
+            if (headerEl) headerEl.classList.add('hidden');
+            if (footerEl) footerEl.classList.add('hidden');
+            if (topPanel) topPanel.classList.add('hidden');
+            if (fleetCard) fleetCard.classList.add('hidden');
+            if (auditPanel) auditPanel.classList.add('hidden');
+            if (popoutSelect) popoutSelect.classList.remove('hidden');
+            if (popoutFitBtn) popoutFitBtn.classList.remove('hidden');
+
+            if (mainEl) {
+                mainEl.className = 'flex-1 w-full p-0 m-0 max-w-none';
             }
+            if (mapFleetGrid) {
+                mapFleetGrid.className = 'w-full h-screen m-0 p-0';
+            }
+            if (mapCard) {
+                mapCard.className = 'w-full h-screen bg-slate-950 p-2 flex flex-col';
+            }
+            if (mapEl) {
+                mapEl.style.height = 'calc(100vh - 54px)';
+            }
+
             setTimeout(() => {
                 if (commandMap) {
                     commandMap.invalidateSize();
                     focusPopoutUnit('__ACTIVE__');
                 }
             }, 180);
+        }
+
+        function openSecondMonitorMap() {
+            const baseUrl = `${window.location.origin}${window.location.pathname}`;
+            const popoutUrl = `${baseUrl}?mode=command&popout=1`;
+            const win = window.open(popoutUrl, 'SPSS_Monitor_2', 'width=1366,height=768,menubar=no,toolbar=no,location=no,status=no');
+            if (!win) {
+                showToast('Pop-up disekat pelayar. Sila benarkan pop-up untuk Peta Monitor 2.', 'warning');
+            }
+        }
+
+        function openCommandPinModal(targetMode) {
+            appState.pendingModeSwitch = targetMode;
+            const modal = document.getElementById('pin-modal');
+            const input = document.getElementById('cc-pin-input');
+            if (modal) modal.classList.remove('hidden');
+            if (input) {
+                input.value = '';
+                setTimeout(() => input.focus(), 60);
+            }
+        }
+
+        function cancelCommandPin() {
+            appState.pendingModeSwitch = null;
+            const modal = document.getElementById('pin-modal');
+            if (modal) modal.classList.add('hidden');
+            updateModeHeaderUI('patrol');
+        }
+
+        function verifyCommandPin() {
+            const input = document.getElementById('cc-pin-input');
+            const entered = (input?.value || '').trim();
+            if (entered && entered === appState.commandPin) {
+                appState.commandUnlocked = true;
+                sessionStorage.setItem('spss_cc_unlocked', '1');
+                const target = appState.pendingModeSwitch || 'command';
+                appState.pendingModeSwitch = null;
+                document.getElementById('pin-modal')?.classList.add('hidden');
+                activateModeView(target);
+                showToast('Akses Command Centre SPSS disahkan.', 'success');
+            } else {
+                showToast('Kod PIN tidak sah. Sila cuba semula.', 'error');
+                if (input) {
+                    input.value = '';
+                    input.focus();
+                }
+            }
+        }
+
+        function updateModeHeaderUI(activeMode) {
+            const roleBadge = document.getElementById('role-badge-pill');
+            const btnPatrol = document.getElementById('btn-mode-patrol');
+            const btnCommand = document.getElementById('btn-mode-command');
+
+            if (activeMode === 'command') {
+                if (roleBadge) {
+                    roleBadge.innerHTML = '<i class="fa-solid fa-tower-broadcast"></i> Command Centre SPSS';
+                    roleBadge.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 flex items-center gap-1.5';
+                }
+                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white transition flex items-center gap-1.5';
+                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
+            } else {
+                if (roleBadge) {
+                    roleBadge.innerHTML = '<i class="fa-solid fa-car-side"></i> Unit Peronda (HP)';
+                    roleBadge.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600/20 text-blue-300 border border-blue-500/40 flex items-center gap-1.5';
+                }
+                if (btnPatrol) btnPatrol.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition flex items-center gap-1.5';
+                if (btnCommand) btnCommand.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5';
+            }
+        }
+
+        function activateModeView(targetMode) {
+            appState.mode = targetMode === 'command' ? 'command' : 'patrol';
+            const patrolView = document.getElementById('view-patrol');
+            const commandView = document.getElementById('view-command');
+
+            updateModeHeaderUI(appState.mode);
+
+            if (appState.mode === 'command') {
+                if (patrolView) patrolView.classList.add('hidden');
+                if (commandView) commandView.classList.remove('hidden');
+                initCommandMap();
+                applyPopoutMonitorLayout();
+                refreshCommandCenterUI();
+                renderAuditLogs();
+                setTimeout(() => commandMap && commandMap.invalidateSize(), 120);
+            } else {
+                stopAuditReplay();
+                if (commandView) commandView.classList.add('hidden');
+                if (patrolView) patrolView.classList.remove('hidden');
+                initPatrolMap();
+                setTimeout(() => patrolMap && patrolMap.invalidateSize(), 120);
+            }
+        }
+
+        function switchMode(targetMode) {
+            if (targetMode === 'command') {
+                if (appState.isPopoutMonitor || appState.commandUnlocked) {
+                    activateModeView('command');
+                } else {
+                    openCommandPinModal('command');
+                }
+            } else {
+                activateModeView('patrol');
+            }
         }
 
         function playRogerBeep() {
