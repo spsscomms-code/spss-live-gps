@@ -372,6 +372,10 @@
                             </span>
                         </div>
                         <div class="flex items-center gap-1.5 text-xs">
+                            <select id="popout-unit-select" onchange="focusPopoutUnit(this.value)" class="hidden bg-slate-900 text-slate-100 border border-sky-500/60 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none">
+                                <option value="__ACTIVE__">Fokus Unit Aktif</option>
+                                <option value="__ALL__">Papar Semua Unit</option>
+                            </select>
                             <button type="button" id="btn-popout-fit" onclick="fitAllCommandVehicles()" class="hidden px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Papar Semua</button>
                             <button type="button" onclick="setMapTileTheme('streets')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Jalan</button>
                             <button type="button" onclick="setMapTileTheme('dark')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Gelap</button>
@@ -620,12 +624,14 @@
                     attribution: '&copy; Esri World Imagery',
                     crossOrigin: true
                 });
-                const hybridOverlay = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
-                    maxZoom: 19,
-                    crossOrigin: true
-                });
                 const placeLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
                     maxZoom: 19,
+                    attribution: '&copy; Esri Places',
+                    crossOrigin: true
+                });
+                const hybridOverlay = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+                    maxZoom: 19,
+                    attribution: '&copy; Esri Transportation',
                     crossOrigin: true
                 });
                 return L.layerGroup([imagery, hybridOverlay, placeLabels]);
@@ -1276,6 +1282,22 @@
             if (countEl) countEl.innerText = String(vehiclesArr.length);
             if (syncEl) syncEl.innerText = `Kemas kini terakhir: ${formatMilitaryTime(new Date())} (${formatMilitaryHrs(new Date())})`;
 
+            const popoutSelect = document.getElementById('popout-unit-select');
+            if (popoutSelect && appState.isPopoutMonitor) {
+                const prevVal = popoutSelect.value || '__ACTIVE__';
+                const opts = [
+                    `<option value="__ACTIVE__">Fokus Unit Aktif</option>`,
+                    `<option value="__ALL__">Papar Semua Unit</option>`
+                ];
+                vehiclesArr.forEach(v => {
+                    opts.push(`<option value="${escapeHtml(v.unitId)}">${escapeHtml(v.unitId)} (${escapeHtml(v.plate || '-')})</option>`);
+                });
+                popoutSelect.innerHTML = opts.join('');
+                if ([...popoutSelect.options].some(o => o.value === prevVal)) {
+                    popoutSelect.value = prevVal;
+                }
+            }
+
             let overspeedCount = 0;
             vehiclesArr.forEach(v => {
                 if ((Number(v.speed) || 0) > appState.allowedSpeedLimit) {
@@ -1399,7 +1421,30 @@
             if (!commandMap) return;
             const pts = Object.values(appState.vehicles).map(v => [v.lat, v.lng]);
             if (pts.length > 0) {
-                commandMap.fitBounds(L.latLngBounds(pts), { padding: [40, 40] });
+                commandMap.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
+            }
+        }
+
+        function focusPopoutUnit(val) {
+            if (!commandMap) return;
+            if (val === '__ALL__') {
+                fitAllCommandVehicles();
+                return;
+            }
+            const activeArr = Object.values(appState.vehicles || {}).filter(v => {
+                if (!v || v.isActive === false) return false;
+                if (typeof v.timestampMs === 'number' && (Date.now() - v.timestampMs) > 25000) return false;
+                return true;
+            });
+            const target = val && val !== '__ACTIVE__'
+                ? appState.vehicles[val]
+                : (appState.vehicles[appState.selectedCommandUnitId] || activeArr[0]);
+            if (target && Number.isFinite(Number(target.lat)) && Number.isFinite(Number(target.lng))) {
+                appState.selectedCommandUnitId = target.unitId;
+                commandMap.setView([Number(target.lat), Number(target.lng)], 15, { animate: true });
+                if (commandMarkers[target.unitId]) {
+                    commandMarkers[target.unitId].openPopup();
+                }
             }
         }
 
@@ -1786,6 +1831,7 @@
             document.getElementById('cc-audit-log-panel')?.classList.add('hidden');
             document.querySelector('footer')?.classList.add('hidden');
             document.getElementById('btn-popout-fit')?.classList.remove('hidden');
+            document.getElementById('popout-unit-select')?.classList.remove('hidden');
 
             const mainEl = document.querySelector('main');
             if (mainEl) {
@@ -1813,7 +1859,7 @@
             setTimeout(() => {
                 if (commandMap) {
                     commandMap.invalidateSize();
-                    fitAllCommandVehicles();
+                    focusPopoutUnit('__ACTIVE__');
                 }
             }, 180);
         }
