@@ -277,7 +277,7 @@
         <section id="view-command" class="hidden space-y-4">
 
             <!-- Command Centre Top Controls & Speed Limit Governance -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+            <div id="cc-top-controls-panel" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="text-base font-extrabold text-white flex items-center gap-2">
@@ -360,8 +360,8 @@
             </div>
 
             <!-- Command Map & Fleet List -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+            <div id="cc-map-fleet-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div id="cc-map-card" class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                         <div class="flex items-center gap-3 text-xs">
                             <span class="flex items-center gap-1.5 text-blue-400 font-semibold">
@@ -372,6 +372,7 @@
                             </span>
                         </div>
                         <div class="flex items-center gap-1.5 text-xs">
+                            <button type="button" id="btn-popout-fit" onclick="fitAllCommandVehicles()" class="hidden px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Papar Semua</button>
                             <button type="button" onclick="setMapTileTheme('streets')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Jalan</button>
                             <button type="button" onclick="setMapTileTheme('dark')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Gelap</button>
                             <button type="button" onclick="setMapTileTheme('satellite')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Satelit</button>
@@ -384,7 +385,7 @@
                     </div>
                 </div>
 
-                <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+                <div id="cc-fleet-list-card" class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
                     <div class="flex items-center justify-between mb-3">
                         <h3 class="text-sm font-bold text-white">Unit Aktif (<span id="cc-vehicle-count">0</span>)</h3>
                         <span id="cc-overspeed-count" class="text-[11px] font-mono text-slate-400">Melebihi Had: 0</span>
@@ -394,7 +395,7 @@
             </div>
 
             <!-- Audit Log & Replay Section -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div id="cc-audit-log-panel" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h3 class="text-sm font-bold text-white">Log Perjalanan & Replay Laluan Audit</h3>
@@ -1764,24 +1765,93 @@
         }
 
         function openSecondMonitorMap() {
+            appState.commandUnlocked = true;
+            sessionStorage.setItem('spss_cc_unlocked', '1');
             const url = new URL(window.location.href);
             url.searchParams.set('mode', 'command');
             url.searchParams.set('popout', '1');
-            const win = window.open(url.toString(), 'SPSS_Map_Monitor_2', 'width=1280,height=820,menubar=no,toolbar=no,location=no,status=no');
+            const win = window.open(url.toString(), 'SPSS_Map_Monitor_2', 'width=1366,height=860,menubar=no,toolbar=no,location=no,status=no');
             if (!win) {
                 showToast('Pop-up disekat pelayar. Gunakan butang Skrin Penuh di atas.', 'warning');
             } else {
-                showToast('Tetingkap Peta Monitor 2 dibuka. Tarik ke skrin kedua.', 'info');
+                showToast('Tetingkap Peta Monitor 2 (Peta Penuh) dibuka.', 'info');
             }
         }
 
         function applyPopoutMonitorLayout() {
             if (!appState.isPopoutMonitor) return;
+            document.getElementById('cc-top-controls-panel')?.classList.add('hidden');
+            document.getElementById('cc-fleet-list-card')?.classList.add('hidden');
+            document.getElementById('cc-audit-log-panel')?.classList.add('hidden');
+            document.querySelector('footer')?.classList.add('hidden');
+            document.getElementById('btn-popout-fit')?.classList.remove('hidden');
+
+            const mainEl = document.querySelector('main');
+            if (mainEl) {
+                mainEl.classList.remove('max-w-7xl', 'p-4');
+                mainEl.classList.add('max-w-full', 'p-2');
+            }
+            const gridEl = document.getElementById('cc-map-fleet-grid');
+            if (gridEl) {
+                gridEl.classList.remove('lg:grid-cols-12');
+                gridEl.classList.add('grid-cols-1');
+            }
+            const mapCard = document.getElementById('cc-map-card');
+            if (mapCard) {
+                mapCard.classList.remove('lg:col-span-8');
+                mapCard.classList.add('w-full');
+            }
             const mapEl = document.getElementById('command-map');
             if (mapEl) {
-                mapEl.style.height = 'calc(100vh - 140px)';
+                mapEl.style.height = 'calc(100vh - 145px)';
             }
-            setTimeout(() => commandMap && commandMap.invalidateSize(), 120);
+            setTimeout(() => {
+                if (commandMap) {
+                    commandMap.invalidateSize();
+                    fitAllCommandVehicles();
+                }
+            }, 180);
+        }
+        }
+
+        function applyPopoutMonitorLayout() {
+            if (!appState.isPopoutMonitor) return;
+            document.querySelector('header')?.classList.add('hidden');
+            document.getElementById('cc-top-controls-panel')?.classList.add('hidden');
+            document.getElementById('cc-fleet-list-card')?.classList.add('hidden');
+            document.getElementById('cc-audit-log-panel')?.classList.add('hidden');
+            document.querySelector('footer')?.classList.add('hidden');
+            document.getElementById('btn-popout-fit')?.classList.remove('hidden');
+
+            const mainEl = document.querySelector('main');
+            if (mainEl) {
+                mainEl.classList.remove('max-w-7xl', 'p-4', 'space-y-5');
+                mainEl.classList.add('max-w-full', 'p-0', 'm-0');
+            }
+            const viewCmd = document.getElementById('view-command');
+            if (viewCmd) {
+                viewCmd.classList.remove('space-y-4');
+            }
+            const gridEl = document.getElementById('cc-map-fleet-grid');
+            if (gridEl) {
+                gridEl.classList.remove('lg:grid-cols-12', 'gap-4');
+                gridEl.classList.add('grid-cols-1');
+            }
+            const mapCard = document.getElementById('cc-map-card');
+            if (mapCard) {
+                mapCard.classList.remove('lg:col-span-8', 'rounded-2xl', 'p-4', 'border');
+                mapCard.classList.add('w-full', 'p-2', 'rounded-none', 'border-0');
+            }
+            const mapEl = document.getElementById('command-map');
+            if (mapEl) {
+                mapEl.style.height = 'calc(100vh - 64px)';
+            }
+            setTimeout(() => {
+                if (commandMap) {
+                    commandMap.invalidateSize();
+                    fitAllCommandVehicles();
+                }
+            }, 180);
         }
 
         function playRogerBeep() {
@@ -2076,6 +2146,10 @@
 
             const urlParams = new URLSearchParams(window.location.search);
             const requestedMode = (urlParams.get('mode') || '').toLowerCase();
+            if (urlParams.get('popout') === '1') {
+                appState.commandUnlocked = true;
+                sessionStorage.setItem('spss_cc_unlocked', '1');
+            }
             if (requestedMode === 'command' || requestedMode === 'hq' || requestedMode === 'cc') {
                 switchMode('command');
             } else if (requestedMode === 'admin') {
