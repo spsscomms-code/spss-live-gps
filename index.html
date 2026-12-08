@@ -1826,43 +1826,6 @@
             const sosTotal = sourceRecords.filter(r => r.status === 'sos').length;
             const maxSpeedRecorded = Math.max(0, ...sourceRecords.map(r => Number(r.speed) || 0));
 
-            // Kira pecahan status untuk Carta Visual Sel Excel Natif (100% tanpa ralat linked image)
-            let countPatrol = 0;
-            let countCheck = 0;
-            let countSos = 0;
-            sourceRecords.forEach(item => {
-                if (item.status === 'sos') countSos++;
-                else if (item.status === 'check') countCheck++;
-                else countPatrol++;
-            });
-            const pctPatrol = Math.round((countPatrol / Math.max(1, totalRecords)) * 100);
-            const pctCheck = Math.round((countCheck / Math.max(1, totalRecords)) * 100);
-            const pctSos = Math.max(0, 100 - pctPatrol - pctCheck);
-
-            const makeExcelBarBlocks = (pct, fillHex) => {
-                const filled = Math.max(pct > 0 ? 1 : 0, Math.round(pct / 5));
-                const empty = Math.max(0, 20 - filled);
-                return `<span style="color:${fillHex}; font-family:Consolas,monospace; font-size:11pt;">${'&#9608;'.repeat(filled)}</span><span style="color:#e2e8f0; font-family:Consolas,monospace; font-size:11pt;">${'&#9608;'.repeat(empty)}</span>`;
-            };
-
-            const speedChartSamples = (logs.length ? logs.slice(0, 8).reverse() : vehicles.slice(0, 8));
-            const maxChartScale = Math.max(appState.allowedSpeedLimit + 20, maxSpeedRecorded, 100);
-            const speedChartRowsHtml = speedChartSamples.map(item => {
-                const spd = Math.max(0, Number(item.speed) || 0);
-                const lim = item.speedLimit || appState.allowedSpeedLimit;
-                const isOver = spd > lim;
-                const pct = Math.min(100, Math.round((spd / maxChartScale) * 100));
-                const barColor = isOver ? '#dc2626' : '#2563eb';
-                const label = `${escapeHtml(item.unitId || '-')} (${escapeHtml(item.time || 'Aktif')})`;
-                return `
-                    <tr>
-                        <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px; font-size:9.5pt; font-weight:bold;">${label}</td>
-                        <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px; background:#ffffff;">${makeExcelBarBlocks(pct, barColor)}</td>
-                        <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right; font-weight:bold; color:${barColor};">${spd} km/j ${isOver ? '(MELEBIHI HAD)' : ''}</td>
-                    </tr>
-                `;
-            }).join('');
-
             const fleetRowsHtml = vehicles.length
                 ? vehicles.map((v, idx) => {
                     const isOver = (Number(v.speed) || 0) > (v.speedLimit || appState.allowedSpeedLimit);
@@ -1924,20 +1887,20 @@
                     <table>
                         <tr style="background:#0f172a; color:#ffffff;">
                             <td rowspan="3" style="width:95px; text-align:center; vertical-align:middle; padding:8px; background:#b91c1c; border:2px solid #facc15; border-bottom:3px solid #dc2626;">
-                                <div style="font-size:13pt; font-weight:bold; color:#facc15; letter-spacing:1px;">S.P.S.S</div>
-                                <div style="font-size:7pt; font-weight:bold; color:#ffffff; margin-top:2px;">SDN BHD</div>
-                            </td>
-                            <td colspan="9" style="font-size:16pt; font-weight:bold; padding:10px 10px 2px 10px; letter-spacing:0.5px;">
-                                S.P.S.S SDN BHD
+                    <!-- LETTERHEAD RASMI S.P.S.S SDN. BHD. -->
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff;">
+                            <td colspan="10" style="font-size:16pt; font-weight:bold; padding:12px 12px 2px 12px; letter-spacing:0.5px;">
+                                S.P.S.S SDN. BHD.
                             </td>
                         </tr>
                         <tr style="background:#0f172a; color:#facc15;">
-                            <td colspan="9" style="font-size:10pt; font-weight:bold; padding:2px 10px;">
+                            <td colspan="10" style="font-size:10pt; font-weight:bold; padding:2px 12px;">
                                 BAHAGIAN OPERASI KESELAMATAN, RONDAAN &amp; COMMAND CENTRE GPS
                             </td>
                         </tr>
                         <tr style="background:#0f172a; color:#cbd5e1;">
-                            <td colspan="9" style="font-size:8.5pt; padding:2px 10px 10px 10px; border-bottom:3px solid #dc2626;">
+                            <td colspan="10" style="font-size:8.5pt; padding:2px 12px 12px 12px; border-bottom:3px solid #dc2626;">
                                 Negara Brunei Darussalam • Sistem Pemantauan Armada &amp; Telemetri Taktikal
                             </td>
                         </tr>
@@ -2022,7 +1985,7 @@
                     <!-- JADUAL 1: STATUS ARMADA AKTIF -->
                     <table>
                         <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
-                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">2. JADUAL KEDUDUKAN &amp; TELEMETRI UNIT PERONDA AKTIF</td>
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1. JADUAL KEDUDUKAN &amp; TELEMETRI UNIT PERONDA AKTIF</td>
                         </tr>
                         <tr style="background:#1e3a8a; color:#ffffff; font-weight:bold; text-align:center;">
                             <td style="border:1px solid #94a3b8; padding:6px;">Bil</td>
@@ -2044,7 +2007,7 @@
                     <!-- JADUAL 2: LOG PERJALANAN AUDIT -->
                     <table>
                         <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
-                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">3. REKOD LOG PERJALANAN &amp; AUDIT HAD LAJU</td>
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">2. REKOD LOG PERJALANAN &amp; AUDIT HAD LAJU</td>
                         </tr>
                         <tr style="background:#1e3a8a; color:#ffffff; font-weight:bold; text-align:center;">
                             <td style="border:1px solid #94a3b8; padding:6px;">Bil</td>
@@ -2072,7 +2035,7 @@
                                 Nama &amp; No. Anggota:
                             </td>
                             <td colspan="5" style="padding:12px; border:1px solid #cbd5e1;">
-                                <strong>Disahkan Oleh (Pegawai Operasi S.P.S.S Sdn Bhd):</strong><br/><br/><br/>
+                                <strong>Disahkan Oleh (Pegawai Operasi S.P.S.S SDN. BHD.):</strong><br/><br/><br/>
                                 ________________________________________<br/>
                                 Cop Rasmi &amp; Tandatangan:
                             </td>
@@ -2087,7 +2050,7 @@
             a.href = URL.createObjectURL(blob);
             a.download = `Laporan_Rasmi_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.xls`;
             a.click();
-            showToast('Laporan Excel Rasmi dengan Letterhead & Carta berjaya dijana!', 'success');
+            showToast('Laporan Excel Rasmi S.P.S.S SDN. BHD. berjaya dijana!', 'success');
         }
 
         function syncAuditLogsFromVehicles() {
