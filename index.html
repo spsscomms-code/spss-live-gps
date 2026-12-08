@@ -246,7 +246,7 @@
                                 onmousedown="startPTT('patrol')" onmouseup="stopPTT()" onmouseleave="stopPTT()"
                                 ontouchstart="event.preventDefault(); startPTT('patrol')" ontouchend="event.preventDefault(); stopPTT()"
                                 class="flex-1 select-none bg-amber-500 hover:bg-amber-400 active:bg-rose-600 text-slate-950 active:text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow transition flex items-center justify-center gap-2">
-                                <i class="fa-solid fa-microphone"></i> Tekan & Tahan Untuk Cakap (PTT)
+                                <i class="fa-solid fa-microphone"></i> Push-to-Talk (PTT)
                             </button>
                             <button type="button" onclick="replayLastPTT()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2.5 rounded-xl text-xs font-semibold transition" title="Ulang Dengar Suara Terakhir">
                                 <i class="fa-solid fa-volume-high text-sky-400"></i>
@@ -348,7 +348,7 @@
                                 onmousedown="startPTT('command')" onmouseup="stopPTT()" onmouseleave="stopPTT()"
                                 ontouchstart="event.preventDefault(); startPTT('command')" ontouchend="event.preventDefault(); stopPTT()"
                                 class="flex-1 select-none bg-sky-600 hover:bg-sky-500 active:bg-rose-600 text-white font-extrabold py-2 px-3 rounded-lg text-xs shadow transition flex items-center justify-center gap-1.5">
-                                <i class="fa-solid fa-microphone"></i> Tekan & Tahan Cakap (HQ)
+                                <i class="fa-solid fa-microphone"></i> Push-to-Talk (HQ)
                             </button>
                             <button type="button" onclick="replayLastPTT()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-2 rounded-lg text-xs font-semibold transition" title="Ulang Dengar Suara Terakhir">
                                 <i class="fa-solid fa-volume-high text-sky-400"></i>
@@ -398,6 +398,9 @@
                             <button type="button" onclick="setMapTileTheme('streets')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Jalan</button>
                             <button type="button" onclick="setMapTileTheme('dark')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Gelap</button>
                             <button type="button" onclick="setMapTileTheme('satellite')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Satelit</button>
+                            <button type="button" id="btn-popout-fullscreen" onclick="toggleFullScreen()" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1" title="Skrin Penuh">
+                                <i class="fa-solid fa-expand"></i> <span id="btn-popout-fullscreen-label">Skrin Penuh</span>
+                            </button>
                         </div>
                     </div>
                     <div id="command-map" class="w-full h-96 lg:h-[460px] rounded-xl border border-slate-800 overflow-hidden z-10"></div>
@@ -708,10 +711,17 @@
             const btn = document.getElementById('btn-fullscreen');
             const label = document.getElementById('btn-fullscreen-label');
             const icon = btn?.querySelector('i');
+            const popBtn = document.getElementById('btn-popout-fullscreen');
+            const popLabel = document.getElementById('btn-popout-fullscreen-label');
+            const popIcon = popBtn?.querySelector('i');
             const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
             if (label) label.innerText = isFs ? 'Keluar Skrin Penuh' : 'Skrin Penuh';
             if (icon) {
                 icon.className = isFs ? 'fa-solid fa-compress text-amber-400' : 'fa-solid fa-expand text-emerald-400';
+            }
+            if (popLabel) popLabel.innerText = isFs ? 'Keluar' : 'Skrin Penuh';
+            if (popIcon) {
+                popIcon.className = isFs ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
             }
             setTimeout(() => {
                 if (patrolMap) patrolMap.invalidateSize();
@@ -1997,6 +2007,7 @@
             const mapFleetGrid = document.getElementById('cc-map-fleet-grid');
             const popoutSelect = document.getElementById('popout-unit-select');
             const popoutFitBtn = document.getElementById('btn-popout-fit');
+            const popoutFsBtn = document.getElementById('btn-popout-fullscreen');
             const mapEl = document.getElementById('command-map');
 
             if (headerEl) headerEl.classList.add('hidden');
@@ -2006,6 +2017,7 @@
             if (auditPanel) auditPanel.classList.add('hidden');
             if (popoutSelect) popoutSelect.classList.remove('hidden');
             if (popoutFitBtn) popoutFitBtn.classList.remove('hidden');
+            if (popoutFsBtn) popoutFsBtn.classList.remove('hidden');
 
             if (mainEl) {
                 mainEl.className = 'flex-1 w-full p-0 m-0 max-w-none';
