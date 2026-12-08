@@ -359,6 +359,24 @@
                 </div>
             </div>
 
+            <!-- SOS Emergency Alert Banner in Command Centre -->
+            <div id="cc-sos-alert-banner" class="hidden bg-rose-950/95 border-2 border-rose-500 text-rose-100 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xl animate-pulse">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-rose-600 flex items-center justify-center shrink-0 shadow-lg">
+                        <i class="fa-solid fa-triangle-exclamation text-white text-lg"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-rose-200">🚨 AMARAN SOS KECEMASAN AKTIF!</p>
+                        <p id="cc-sos-alert-detail" class="text-xs text-rose-100 font-semibold">Unit peronda mengaktifkan butang SOS Kecemasan.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btn-cc-sos-mute" onclick="toggleSosAlarmMute()" class="bg-slate-900 hover:bg-slate-800 text-rose-200 border border-rose-400/50 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-volume-xmark"></i> Senyapkan Siren
+                    </button>
+                </div>
+            </div>
+
             <!-- Command Map & Fleet List -->
             <div id="cc-map-fleet-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div id="cc-map-card" class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4">
@@ -466,7 +484,7 @@
                 </div>
             </div>
             <div>
-                <label class="block text-xs text-slate-300 mb-1">Kod PIN (Laluan Standard: <span class="font-mono text-sky-300">2026</span>)</label>
+                <label class="block text-xs text-slate-300 mb-1">Kod PIN (Default: <span class="font-mono text-sky-300">2026</span>)</label>
                 <input type="password" id="cc-pin-input" maxlength="12" placeholder="••••" onkeydown="if(event.key==='Enter') verifyCommandPin()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-center text-base font-mono tracking-widest text-white focus:outline-none focus:border-sky-500">
             </div>
             <div class="flex justify-end gap-2">
@@ -575,6 +593,9 @@
             replaySpeedMultiplier: 1,
             wakeLock: null,
             lastOverspeedBeepAt: 0,
+            lastSosAlarmAt: 0,
+            sosAlarmMuted: false,
+            activeSosSignature: '',
             ptt: {
                 isRecording: false,
                 mediaRecorder: null,
@@ -781,31 +802,80 @@
             }
         }
 
-        function updateSpeedVisualAlert(speedKmh, limitKmh, shouldPlaySound = false) {
-            const speed = Number(speedKmh) || 0;
-            const limit = Number(limitKmh) || appState.allowedSpeedLimit;
-            const isOver = speed > limit;
+        function playSosEmergencySiren() {
+            if (appState.sosAlarmMuted) return;
+            const now = Date.now();
+            if (now - appState.lastSosAlarmAt < 2400) return;
+            appState.lastSosAlarmAt = now;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const notes = [880, 1320, 880, 1480];
+                notes.forEach((freq, idx) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    const startAt = ctx.currentTime + (idx * 0.22);
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(freq, startAt);
+                    gain.gain.setValueAtTime(0.18, startAt);
+                    gain.gain.exponentialRampToValueAtTime(0.01, startAt + 0.20);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(startAt);
+                    osc.stop(startAt + 0.20);
+                });
+            } catch (e) {
+                // Audio blocked before user interaction
+            }
+        }
 
-            const speedCard = document.getElementById('telem-speed-card');
-            const speedEl = document.getElementById('telem-speed');
+        function toggleSosAlarmMute() {
+            appState.sosAlarmMuted = !appState.sosAlarmMuted;
+            const btn = document.getElementById('btn-cc-sos-mute');
+            if (btn) {
+                btn.innerHTML = appState.sosAlarmMuted
+                    ? '<i class="fa-solid fa-volume-high"></i> Hidupkan Siren'
+                    : '<i class="fa-solid fa-volume-xmark"></i> Senyapkan Siren';
+            }
+            if (!appState.sosAlarmMuted) {
+                appState.lastSosAlarmAt = 0;
+                playSosEmergencySiren();
+            }
+        }
+
+        function updateSpeedVisualAlert(speedKmh, limitKmh, triggerAudio = false) {
+            const spd = Math.max(0, Math.round(Number(speedKmh) || 0));
+            const lim = Math.max(20, Math.round(Number(limitKmh) || appState.allowedSpeedLimit || 80));
+            const isOver = spd > lim;
+
             const bannerEl = document.getElementById('patrol-overspeed-banner');
             const detailEl = document.getElementById('patrol-overspeed-detail');
-            const badgeEl = document.getElementById('patrol-speed-limit-badge');
+            const speedCardEl = document.getElementById('telem-speed-card');
+            const speedTextEl = document.getElementById('telem-speed');
 
-            if (badgeEl) {
-                badgeEl.innerText = `Had Laju Command Centre: ${limit} km/j`;
+            if (bannerEl) {
+                if (isOver) {
+                    bannerEl.classList.remove('hidden');
+                } else {
+                    bannerEl.classList.add('hidden');
+                }
             }
-
-            if (isOver) {
-                if (speedCard) speedCard.className = 'bg-rose-950/80 border-2 border-rose-500 rounded-2xl p-3.5 transition animate-pulse';
-                if (speedEl) speedEl.className = 'text-xl font-extrabold text-rose-400 font-mono';
-                if (bannerEl) bannerEl.classList.remove('hidden');
-                if (detailEl) detailEl.innerText = `Kelajuan semasa ${Math.round(speed)} km/j melebihi had laju ${limit} km/j.`;
-                if (shouldPlaySound) playOverspeedBeep();
-            } else {
-                if (speedCard) speedCard.className = 'bg-slate-900 border border-slate-800 rounded-2xl p-3.5 transition';
-                if (speedEl) speedEl.className = 'text-xl font-extrabold text-emerald-400 font-mono';
-                if (bannerEl) bannerEl.classList.add('hidden');
+            if (detailEl && isOver) {
+                detailEl.innerText = `Kelajuan semasa (${spd} km/j) melebihi had laju dibenarkan (${lim} km/j).`;
+            }
+            if (speedCardEl) {
+                speedCardEl.className = isOver
+                    ? 'bg-rose-950/80 border-2 border-rose-500 rounded-2xl p-3.5 transition animate-pulse'
+                    : 'bg-slate-900 border border-slate-800 rounded-2xl p-3.5 transition';
+            }
+            if (speedTextEl) {
+                speedTextEl.className = isOver
+                    ? 'text-xl font-extrabold text-rose-400 font-mono'
+                    : 'text-xl font-extrabold text-emerald-400 font-mono';
+            }
+            if (isOver && triggerAudio) {
+                playOverspeedBeep();
             }
         }
 
@@ -1300,11 +1370,40 @@
             }
 
             let overspeedCount = 0;
+            const sosUnits = [];
             vehiclesArr.forEach(v => {
                 if ((Number(v.speed) || 0) > appState.allowedSpeedLimit) {
                     overspeedCount++;
                 }
+                if (v.status === 'sos') {
+                    sosUnits.push(v);
+                }
             });
+
+            const sosBanner = document.getElementById('cc-sos-alert-banner');
+            const sosDetail = document.getElementById('cc-sos-alert-detail');
+            if (sosUnits.length > 0) {
+                const signature = sosUnits.map(u => u.unitId).sort().join(',');
+                if (signature !== appState.activeSosSignature) {
+                    appState.activeSosSignature = signature;
+                    appState.sosAlarmMuted = false;
+                    const muteBtn = document.getElementById('btn-cc-sos-mute');
+                    if (muteBtn) muteBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Senyapkan Siren';
+                }
+                if (sosBanner) sosBanner.classList.remove('hidden');
+                if (sosDetail) {
+                    const summary = sosUnits.map(u => `${u.unitId} (${u.plate || '-'}) — ${u.sector || 'Lokasi GPS'}`).join(' | ');
+                    sosDetail.innerText = `Unit Kecemasan: ${summary}`;
+                }
+                if (appState.mode === 'command') {
+                    playSosEmergencySiren();
+                }
+            } else {
+                appState.activeSosSignature = '';
+                appState.sosAlarmMuted = false;
+                if (sosBanner) sosBanner.classList.add('hidden');
+            }
+
             if (overspeedCount > 0 && appState.mode === 'command') {
                 playOverspeedBeep();
             }
