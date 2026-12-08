@@ -2003,10 +2003,14 @@
             `;
 
             const blob = new Blob(['\ufeff', excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const blobUrl = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
+            a.href = blobUrl;
             a.download = `Laporan_Rasmi_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.xls`;
+            document.body.appendChild(a);
             a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
             showToast('Laporan Excel Rasmi S.P.S.S SDN. BHD. berjaya dijana!', 'success');
         }
 
