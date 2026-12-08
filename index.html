@@ -1939,49 +1939,6 @@
 
                     <br/>
 
-                    <!-- GRAF & CARTA ANALISIS VISUAL (NATIF SEL EXCEL) -->
-                    <table>
-                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
-                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1A. GRAF BAR PROFIL KELAJUAN TERKINI (HAD LAJU HQ: ${appState.allowedSpeedLimit} KM/J)</td>
-                        </tr>
-                        <tr style="background:#e2e8f0; color:#0f172a; font-weight:bold; font-size:9.5pt;">
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px;">Unit &amp; Masa</td>
-                            <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px;">Graf Bar Kelajuan (Biru = Normal • Merah = Melebihi Had)</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right;">Kelajuan Direkod</td>
-                        </tr>
-                        ${speedChartRowsHtml}
-                    </table>
-
-                    <br/>
-
-                    <table>
-                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
-                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1B. CARTA PECAHAN STATUS OPERASI ARMADA</td>
-                        </tr>
-                        <tr style="background:#e2e8f0; color:#0f172a; font-weight:bold; font-size:9.5pt;">
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px;">Kategori Status</td>
-                            <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px;">Carta Taburan Peratusan</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right;">Bilangan &amp; Peratus</td>
-                        </tr>
-                        <tr>
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#047857;">MERONDA (PATROL)</td>
-                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctPatrol, '#10b981')}</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countPatrol} rekod (${pctPatrol}%)</td>
-                        </tr>
-                        <tr>
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#b45309;">PEMERIKSAAN (CHECK)</td>
-                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctCheck, '#f59e0b')}</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countCheck} rekod (${pctCheck}%)</td>
-                        </tr>
-                        <tr>
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#dc2626;">SOS KECEMASAN</td>
-                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctSos, '#ef4444')}</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countSos} rekod (${pctSos}%)</td>
-                        </tr>
-                    </table>
-
-                    <br/>
-
                     <!-- JADUAL 1: STATUS ARMADA AKTIF -->
                     <table>
                         <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
