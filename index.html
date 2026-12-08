@@ -298,6 +298,9 @@
                         <button type="button" onclick="clearCommandTrails()" class="bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 px-3 py-2 rounded-xl text-xs font-semibold transition">
                             <i class="fa-solid fa-eraser mr-1"></i> Kosongkan Jejak
                         </button>
+                        <button type="button" onclick="exportOfficialSPSSExcel('fleet')" class="bg-teal-600 hover:bg-teal-500 text-white px-3 py-2 rounded-xl text-xs font-bold transition shadow flex items-center gap-1.5">
+                            <i class="fa-solid fa-file-excel"></i> Eksport Excel Rasmi
+                        </button>
                         <button type="button" onclick="exportCommandCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
                             <i class="fa-solid fa-file-csv mr-1"></i> Eksport CSV
                         </button>
@@ -435,6 +438,9 @@
                         </button>
                         <button type="button" onclick="cycleAuditReplaySpeed()" id="btn-replay-speed" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-mono">
                             1x
+                        </button>
+                        <button type="button" onclick="exportOfficialSPSSExcel('audit')" class="bg-teal-600 hover:bg-teal-500 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5 shadow">
+                            <i class="fa-solid fa-file-excel"></i> Eksport Audit Excel
                         </button>
                         <button type="button" onclick="exportAuditLogsCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5">
                             <i class="fa-solid fa-download"></i> Eksport Audit CSV
@@ -1658,6 +1664,357 @@
             showToast('CSV armada berjaya dimuat turun.', 'success');
         }
 
+        function buildOfficialExcelChartDataUrl(logs, vehicles, speedLimit) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 960;
+            canvas.height = 360;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return '';
+
+            // Background putih bersih untuk dokumen rasmi
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+
+            // Bahagian Kiri: Graf Bar Kelajuan Terkini Mengikut Rekod
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 15px Arial, sans-serif';
+            ctx.fillText('GRAF PROFIL KELAJUAN TERKINI (KM/J)', 24, 30);
+
+            const sample = (logs.length ? logs.slice(0, 12).reverse() : vehicles.slice(0, 12));
+            const chartLeft = 56;
+            const chartBottom = 305;
+            const chartTop = 60;
+            const chartWidth = 530;
+            const chartHeight = chartBottom - chartTop;
+            const maxVal = Math.max(speedLimit + 30, ...sample.map(s => Number(s.speed) || 0), 100);
+
+            // Garisan paksi
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(chartLeft, chartTop);
+            ctx.lineTo(chartLeft, chartBottom);
+            ctx.lineTo(chartLeft + chartWidth, chartBottom);
+            ctx.stroke();
+
+            // Garisan Had Laju Merah Putus-Putus
+            const limitY = chartBottom - ((speedLimit / maxVal) * chartHeight);
+            ctx.save();
+            ctx.strokeStyle = '#dc2626';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(chartLeft, limitY);
+            ctx.lineTo(chartLeft + chartWidth, limitY);
+            ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = '#dc2626';
+            ctx.font = 'bold 11px Arial, sans-serif';
+            ctx.fillText(`Had Laju: ${speedLimit} km/j`, chartLeft + chartWidth - 115, limitY - 6);
+
+            if (sample.length > 0) {
+                const slotW = chartWidth / sample.length;
+                const barW = Math.min(32, Math.max(12, slotW * 0.6));
+                sample.forEach((item, idx) => {
+                    const spd = Math.max(0, Number(item.speed) || 0);
+                    const barH = (spd / maxVal) * chartHeight;
+                    const x = chartLeft + (idx * slotW) + ((slotW - barW) / 2);
+                    const y = chartBottom - barH;
+                    const isOver = spd > speedLimit;
+
+                    ctx.fillStyle = isOver ? '#ef4444' : '#2563eb';
+                    ctx.fillRect(x, y, barW, barH);
+
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 10px Arial, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(String(spd), x + barW / 2, y - 4);
+
+                    const lbl = item.time ? String(item.time).slice(0, 5) : String(item.unitId || '').slice(0, 8);
+                    ctx.fillStyle = '#475569';
+                    ctx.font = '10px Arial, sans-serif';
+                    ctx.fillText(lbl, x + barW / 2, chartBottom + 16);
+                });
+                ctx.textAlign = 'left';
+            }
+
+            // Bahagian Kanan: Carta Donat Pecahan Status Rondaan
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 15px Arial, sans-serif';
+            ctx.fillText('CARTA PECAHAN STATUS OPERASI', 635, 30);
+
+            const sourceList = logs.length ? logs : vehicles;
+            let countPatrol = 0;
+            let countCheck = 0;
+            let countSos = 0;
+            sourceList.forEach(item => {
+                if (item.status === 'sos') countSos++;
+                else if (item.status === 'check') countCheck++;
+                else countPatrol++;
+            });
+            const total = Math.max(1, countPatrol + countCheck + countSos);
+            const slices = [
+                { label: `Meronda (${countPatrol})`, val: countPatrol, color: '#10b981' },
+                { label: `Pemeriksaan (${countCheck})`, val: countCheck, color: '#f59e0b' },
+                { label: `SOS Kecemasan (${countSos})`, val: countSos, color: '#ef4444' }
+            ];
+
+            const cx = 735;
+            const cy = 165;
+            const radius = 82;
+            let startAngle = -Math.PI / 2;
+
+            slices.forEach(s => {
+                if (s.val <= 0) return;
+                const angle = (s.val / total) * (Math.PI * 2);
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.arc(cx, cy, radius, startAngle, startAngle + angle);
+                ctx.closePath();
+                ctx.fillStyle = s.color;
+                ctx.fill();
+                startAngle += angle;
+            });
+
+            // Lubang tengah carta donat
+            ctx.beginPath();
+            ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 13px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${sourceList.length}`, cx, cy + 2);
+            ctx.font = '10px Arial, sans-serif';
+            ctx.fillStyle = '#64748b';
+            ctx.fillText('Rekod', cx, cy + 15);
+            ctx.textAlign = 'left';
+
+            // Legenda Carta Donat
+            slices.forEach((s, i) => {
+                const ly = 272 + (i * 22);
+                ctx.fillStyle = s.color;
+                ctx.fillRect(650, ly - 10, 14, 14);
+                ctx.fillStyle = '#1e293b';
+                ctx.font = 'bold 12px Arial, sans-serif';
+                const pct = Math.round((s.val / total) * 100);
+                ctx.fillText(`${s.label} — ${pct}%`, 672, ly + 1);
+            });
+
+            return canvas.toDataURL('image/png');
+        }
+
+        function exportOfficialSPSSExcel(scope = 'audit') {
+            const vehicles = Object.values(appState.vehicles || {});
+            const logs = getFilteredAuditLogs();
+
+            if (!vehicles.length && !logs.length) {
+                showToast('Tiada data GPS atau log audit untuk dijana ke laporan Excel.', 'warning');
+                return;
+            }
+
+            const now = new Date();
+            const dateDisplay = now.toLocaleDateString('ms-MY', { day: '2-digit', month: 'long', year: 'numeric' });
+            const timeDisplay = `${formatMilitaryTime(now)} (${formatMilitaryHrs(now)})`;
+            const logoAbsoluteUrl = new URL('logo-spss.png', window.location.href).href;
+            const chartDataUrl = buildOfficialExcelChartDataUrl(logs, vehicles, appState.allowedSpeedLimit);
+
+            const totalRecords = logs.length || vehicles.length;
+            const overspeedTotal = (logs.length ? logs : vehicles).filter(r => (Number(r.speed) || 0) > (r.speedLimit || appState.allowedSpeedLimit)).length;
+            const sosTotal = (logs.length ? logs : vehicles).filter(r => r.status === 'sos').length;
+            const maxSpeedRecorded = Math.max(0, ...(logs.length ? logs : vehicles).map(r => Number(r.speed) || 0));
+
+            const fleetRowsHtml = vehicles.length
+                ? vehicles.map((v, idx) => {
+                    const lim = v.speedLimit || appState.allowedSpeedLimit;
+                    const isOver = (Number(v.speed) || 0) > lim;
+                    const rowBg = v.status === 'sos' ? '#fee2e2' : (isOver ? '#fef3c7' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'));
+                    return `
+                        <tr style="background:${rowBg};">
+                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${idx + 1}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; font-weight:bold;">${escapeHtml(v.unitId)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; font-weight:bold; color:#1e3a8a;">${escapeHtml(v.plate || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px;">${escapeHtml(v.officer || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px;">${escapeHtml(v.sector || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center; font-weight:bold; color:${v.status === 'sos' ? '#b91c1c' : '#047857'};">${escapeHtml(String(v.status || 'PATROL').toUpperCase())}</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:right; font-weight:bold; color:${isOver ? '#dc2626' : '#0f172a'};">${Number(v.speed) || 0} km/j</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:right;">${Number(v.distanceKm) || 0} km</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">~${v.satellites ?? 0} sat (±${v.accuracy ?? '--'}m)</td>
+                            <td style="border:1px solid #cbd5e1; padding:6px; font-family:Consolas,monospace;">${Number(v.lat).toFixed(5)}, ${Number(v.lng).toFixed(5)}</td>
+                        </tr>
+                    `;
+                }).join('')
+                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada unit aktif semasa penjanaan laporan.</td></tr>`;
+
+            const auditRowsHtml = logs.length
+                ? logs.map((l, idx) => {
+                    const lim = l.speedLimit || appState.allowedSpeedLimit;
+                    const isOver = (Number(l.speed) || 0) > lim;
+                    const rowBg = l.status === 'sos' ? '#fee2e2' : (isOver ? '#fff1f2' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'));
+                    const remark = l.status === 'sos' ? 'AMARAN SOS KECEMASAN' : (isOver ? `MELEBIHI HAD (${lim} km/j)` : 'NORMAL');
+                    return `
+                        <tr style="background:${rowBg};">
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">${idx + 1}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-family:Consolas,monospace;">${escapeHtml(l.time)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(l.unitId)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(l.plate)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center; font-weight:bold;">${escapeHtml(String(l.status).toUpperCase())}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:right; font-weight:bold; color:${isOver ? '#dc2626' : '#047857'};">${Number(l.speed) || 0} km/j</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:right;">${lim} km/j</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">~${Number(l.satellites) || 0} sat • ±${escapeHtml(l.accuracy)}m</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-family:Consolas,monospace;">${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold; color:${isOver || l.status === 'sos' ? '#dc2626' : '#334155'};">${remark}</td>
+                        </tr>
+                    `;
+                }).join('')
+                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada rekod log audit tersimpan.</td></tr>`;
+
+            const excelHtml = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="UTF-8">
+                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Laporan Rasmi SPSS</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+                    <style>
+                        body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #0f172a; }
+                        table { border-collapse: collapse; width: 100%; }
+                    </style>
+                </head>
+                <body>
+                    <!-- LETTERHEAD RASMI S.P.S.S SDN BHD -->
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff;">
+                            <td colspan="2" style="padding:14px; text-align:center; border-bottom:4px solid #dc2626;">
+                                <img src="${logoAbsoluteUrl}" width="68" height="68" alt="Logo SPSS" />
+                            </td>
+                            <td colspan="8" style="padding:14px; border-bottom:4px solid #dc2626;">
+                                <div style="font-size:18pt; font-weight:bold; letter-spacing:0.5px; color:#ffffff;">S.P.S.S SDN BHD</div>
+                                <div style="font-size:10pt; color:#facc15; font-weight:bold; margin-top:2px;">BAHAGIAN OPERASI KESELAMATAN, RONDAAN &amp; COMMAND CENTRE GPS</div>
+                                <div style="font-size:9pt; color:#cbd5e1; margin-top:3px;">Negara Brunei Darussalam • Sistem Pemantauan Armada &amp; Telemetri Taktikal</div>
+                            </td>
+                        </tr>
+                        <tr style="background:#f1f5f9;">
+                            <td colspan="10" style="padding:10px; border:1px solid #cbd5e1; font-size:12pt; font-weight:bold; color:#0f172a;">
+                                LAPORAN RASMI PERGERAKAN ARMADA &amp; AUDIT GPS (${scope === 'fleet' ? 'STATUS ARMADA SEMASA' : 'LOG AUDIT PERJALANAN'})
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Tarikh Laporan:</strong> ${escapeHtml(dateDisplay)}</td>
+                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Masa Dijana:</strong> ${escapeHtml(timeDisplay)}</td>
+                        </tr>
+                        <tr>
+                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Had Laju Ditetapkan HQ:</strong> ${appState.allowedSpeedLimit} km/j</td>
+                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Bilik Operasi Cloud:</strong> ${escapeHtml(appState.cloud.roomKey)}</td>
+                        </tr>
+                    </table>
+
+                    <br/>
+
+                    <!-- RINGKASAN EKSEKUTIF KPI -->
+                    <table>
+                        <tr style="background:#1e293b; color:#ffffff; font-weight:bold; text-align:center;">
+                            <td colspan="2" style="border:1px solid #94a3b8; padding:8px;">UNIT AKTIF SEMASA</td>
+                            <td colspan="3" style="border:1px solid #94a3b8; padding:8px;">JUMLAH REKOD AUDIT</td>
+                            <td colspan="3" style="border:1px solid #94a3b8; padding:8px;">KELAJUAN MAKSIMUM</td>
+                            <td colspan="2" style="border:1px solid #94a3b8; padding:8px;">INSIDEN HAD LAJU / SOS</td>
+                        </tr>
+                        <tr style="text-align:center; font-size:13pt; font-weight:bold; background:#f8fafc;">
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:10px; color:#0284c7;">${vehicles.length} Unit</td>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:10px; color:#0f172a;">${totalRecords} Titik</td>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:10px; color:#047857;">${maxSpeedRecorded} km/j</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:10px; color:${overspeedTotal + sosTotal > 0 ? '#dc2626' : '#047857'};">${overspeedTotal} Had Laju / ${sosTotal} SOS</td>
+                        </tr>
+                    </table>
+
+                    <br/>
+
+                    <!-- GRAF & CARTA ANALISIS VISUAL -->
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1. GRAF PROFIL KELAJUAN &amp; CARTA PECAHAN STATUS OPERASI</td>
+                        </tr>
+                        <tr>
+                            <td colspan="10" style="padding:10px; border:1px solid #cbd5e1; text-align:center; background:#ffffff;">
+                                <img src="${chartDataUrl}" width="860" height="322" alt="Graf dan Carta Analisis SPSS" />
+                            </td>
+                        </tr>
+                    </table>
+
+                    <br/>
+
+                    <!-- JADUAL 1: STATUS ARMADA AKTIF -->
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">2. JADUAL KEDUDUKAN &amp; TELEMETRI UNIT PERONDA AKTIF</td>
+                        </tr>
+                        <tr style="background:#1e3a8a; color:#ffffff; font-weight:bold; text-align:center;">
+                            <td style="border:1px solid #94a3b8; padding:6px;">Bil</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">ID Unit</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">No. Plat</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Anggota Bertugas</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Sektor Rondaan</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Status</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Kelajuan</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Jarak</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Satelit &amp; GPS</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Koordinat</td>
+                        </tr>
+                        ${fleetRowsHtml}
+                    </table>
+
+                    <br/>
+
+                    <!-- JADUAL 2: LOG PERJALANAN AUDIT -->
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">3. REKOD LOG PERJALANAN &amp; AUDIT HAD LAJU</td>
+                        </tr>
+                        <tr style="background:#1e3a8a; color:#ffffff; font-weight:bold; text-align:center;">
+                            <td style="border:1px solid #94a3b8; padding:6px;">Bil</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Masa</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">ID Unit</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">No. Plat</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Status</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Kelajuan</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Had Laju</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Satelit &amp; Ketepatan</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Koordinat GPS</td>
+                            <td style="border:1px solid #94a3b8; padding:6px;">Catatan Audit</td>
+                        </tr>
+                        ${auditRowsHtml}
+                    </table>
+
+                    <br/>
+
+                    <!-- PENGESAHAN RASMI -->
+                    <table>
+                        <tr>
+                            <td colspan="5" style="padding:12px; border:1px solid #cbd5e1;">
+                                <strong>Disediakan Oleh (Petugas Command Centre):</strong><br/><br/><br/>
+                                ________________________________________<br/>
+                                Nama &amp; No. Anggota:
+                            </td>
+                            <td colspan="5" style="padding:12px; border:1px solid #cbd5e1;">
+                                <strong>Disahkan Oleh (Pegawai Operasi S.P.S.S Sdn Bhd):</strong><br/><br/><br/>
+                                ________________________________________<br/>
+                                Cop Rasmi &amp; Tandatangan:
+                            </td>
+                        </tr>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Laporan_Rasmi_GPS_SPSS_${new Date().toISOString().slice(0, 10)}.xls`;
+            a.click();
+            showToast('Laporan Excel Rasmi dengan Letterhead & Carta berjaya dijana!', 'success');
+        }
+
         function syncAuditLogsFromVehicles() {
             const nowMs = Date.now();
             const vehiclesArr = Object.values(appState.vehicles || {}).filter(v => {
@@ -2017,7 +2374,10 @@
             if (auditPanel) auditPanel.classList.add('hidden');
             if (popoutSelect) popoutSelect.classList.remove('hidden');
             if (popoutFitBtn) popoutFitBtn.classList.remove('hidden');
-            if (popoutFsBtn) popoutFsBtn.classList.remove('hidden');
+            if (popoutFsBtn) {
+                popoutFsBtn.classList.remove('hidden');
+                popoutFsBtn.classList.add('inline-flex', 'items-center', 'gap-1');
+            }
 
             if (mainEl) {
                 mainEl.className = 'flex-1 w-full p-0 m-0 max-w-none';
