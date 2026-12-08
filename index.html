@@ -1820,65 +1820,103 @@
             const dateDisplay = now.toLocaleDateString('ms-MY', { day: '2-digit', month: 'long', year: 'numeric' });
             const timeDisplay = `${formatMilitaryTime(now)} (${formatMilitaryHrs(now)})`;
             const logoAbsoluteUrl = new URL('logo-spss.png', window.location.href).href;
-            const chartDataUrl = buildOfficialExcelChartDataUrl(logs, vehicles, appState.allowedSpeedLimit);
 
-            const totalRecords = logs.length || vehicles.length;
-            const overspeedTotal = (logs.length ? logs : vehicles).filter(r => (Number(r.speed) || 0) > (r.speedLimit || appState.allowedSpeedLimit)).length;
-            const sosTotal = (logs.length ? logs : vehicles).filter(r => r.status === 'sos').length;
-            const maxSpeedRecorded = Math.max(0, ...(logs.length ? logs : vehicles).map(r => Number(r.speed) || 0));
+            const sourceRecords = logs.length ? logs : vehicles;
+            const totalRecords = sourceRecords.length;
+            const overspeedTotal = sourceRecords.filter(r => (Number(r.speed) || 0) > (r.speedLimit || appState.allowedSpeedLimit)).length;
+            const sosTotal = sourceRecords.filter(r => r.status === 'sos').length;
+            const maxSpeedRecorded = Math.max(0, ...sourceRecords.map(r => Number(r.speed) || 0));
+
+            // Kira pecahan status untuk Carta Visual Sel Excel Natif (100% tanpa ralat linked image)
+            let countPatrol = 0;
+            let countCheck = 0;
+            let countSos = 0;
+            sourceRecords.forEach(item => {
+                if (item.status === 'sos') countSos++;
+                else if (item.status === 'check') countCheck++;
+                else countPatrol++;
+            });
+            const pctPatrol = Math.round((countPatrol / Math.max(1, totalRecords)) * 100);
+            const pctCheck = Math.round((countCheck / Math.max(1, totalRecords)) * 100);
+            const pctSos = Math.max(0, 100 - pctPatrol - pctCheck);
+
+            const makeExcelBarBlocks = (pct, fillHex) => {
+                const filled = Math.max(pct > 0 ? 1 : 0, Math.round(pct / 5));
+                const empty = Math.max(0, 20 - filled);
+                return `<span style="color:${fillHex}; font-family:Consolas,monospace; font-size:11pt;">${'&#9608;'.repeat(filled)}</span><span style="color:#e2e8f0; font-family:Consolas,monospace; font-size:11pt;">${'&#9608;'.repeat(empty)}</span>`;
+            };
+
+            const speedChartSamples = (logs.length ? logs.slice(0, 8).reverse() : vehicles.slice(0, 8));
+            const maxChartScale = Math.max(appState.allowedSpeedLimit + 20, maxSpeedRecorded, 100);
+            const speedChartRowsHtml = speedChartSamples.map(item => {
+                const spd = Math.max(0, Number(item.speed) || 0);
+                const lim = item.speedLimit || appState.allowedSpeedLimit;
+                const isOver = spd > lim;
+                const pct = Math.min(100, Math.round((spd / maxChartScale) * 100));
+                const barColor = isOver ? '#dc2626' : '#2563eb';
+                const label = `${escapeHtml(item.unitId || '-')} (${escapeHtml(item.time || 'Aktif')})`;
+                return `
+                    <tr>
+                        <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px; font-size:9.5pt; font-weight:bold;">${label}</td>
+                        <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px; background:#ffffff;">${makeExcelBarBlocks(pct, barColor)}</td>
+                        <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right; font-weight:bold; color:${barColor};">${spd} km/j ${isOver ? '(MELEBIHI HAD)' : ''}</td>
+                    </tr>
+                `;
+            }).join('');
 
             const fleetRowsHtml = vehicles.length
                 ? vehicles.map((v, idx) => {
-                    const lim = v.speedLimit || appState.allowedSpeedLimit;
-                    const isOver = (Number(v.speed) || 0) > lim;
-                    const rowBg = v.status === 'sos' ? '#fee2e2' : (isOver ? '#fef3c7' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'));
-                    return `
-                        <tr style="background:${rowBg};">
-                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${idx + 1}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; font-weight:bold;">${escapeHtml(v.unitId)}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; font-weight:bold; color:#1e3a8a;">${escapeHtml(v.plate || '-')}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px;">${escapeHtml(v.officer || '-')}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px;">${escapeHtml(v.sector || '-')}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center; font-weight:bold; color:${v.status === 'sos' ? '#b91c1c' : '#047857'};">${escapeHtml(String(v.status || 'PATROL').toUpperCase())}</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:right; font-weight:bold; color:${isOver ? '#dc2626' : '#0f172a'};">${Number(v.speed) || 0} km/j</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:right;">${Number(v.distanceKm) || 0} km</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">~${v.satellites ?? 0} sat (±${v.accuracy ?? '--'}m)</td>
-                            <td style="border:1px solid #cbd5e1; padding:6px; font-family:Consolas,monospace;">${Number(v.lat).toFixed(5)}, ${Number(v.lng).toFixed(5)}</td>
-                        </tr>
-                    `;
-                }).join('')
-                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada unit aktif semasa penjanaan laporan.</td></tr>`;
-
-            const auditRowsHtml = logs.length
-                ? logs.map((l, idx) => {
-                    const lim = l.speedLimit || appState.allowedSpeedLimit;
-                    const isOver = (Number(l.speed) || 0) > lim;
-                    const rowBg = l.status === 'sos' ? '#fee2e2' : (isOver ? '#fff1f2' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'));
-                    const remark = l.status === 'sos' ? 'AMARAN SOS KECEMASAN' : (isOver ? `MELEBIHI HAD (${lim} km/j)` : 'NORMAL');
+                    const isOver = (Number(v.speed) || 0) > (v.speedLimit || appState.allowedSpeedLimit);
+                    const rowBg = v.status === 'sos' ? '#fee2e2' : (isOver ? '#fef3c7' : (idx % 2 === 1 ? '#f8fafc' : '#ffffff'));
+                    const statusText = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'MERONDA');
                     return `
                         <tr style="background:${rowBg};">
                             <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">${idx + 1}</td>
-                            <td style="border:1px solid #cbd5e1; padding:5px; font-family:Consolas,monospace;">${escapeHtml(l.time)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(v.unitId)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(v.plate || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px;">${escapeHtml(v.officer || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px;">${escapeHtml(v.sector || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center; font-weight:bold;">${statusText}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:right; font-weight:bold; color:${isOver ? '#dc2626' : '#047857'};">${Number(v.speed) || 0} km/j</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:right;">${Number(v.distanceKm) || 0} km</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">~${Number(v.satellites) || 0} sat (±${escapeHtml(v.accuracy ?? '--')}m)</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-family:Consolas,monospace;">${Number(v.lat).toFixed(5)}, ${Number(v.lng).toFixed(5)}</td>
+                        </tr>
+                    `;
+                }).join('')
+                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada unit aktif semasa laporan dijana.</td></tr>`;
+
+            const auditRowsHtml = logs.length
+                ? logs.slice(0, 150).map((l, idx) => {
+                    const lim = l.speedLimit || appState.allowedSpeedLimit;
+                    const isOver = (Number(l.speed) || 0) > lim;
+                    const rowBg = l.status === 'sos' ? '#fee2e2' : (isOver ? '#fef2f2' : (idx % 2 === 1 ? '#f8fafc' : '#ffffff'));
+                    const note = l.status === 'sos'
+                        ? 'AMARAN SOS KECEMASAN'
+                        : (isOver ? `MELEBIHI HAD (${lim} km/j)` : 'NORMAL');
+                    return `
+                        <tr style="background:${rowBg};">
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">${idx + 1}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">${escapeHtml(l.time)}</td>
                             <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(l.unitId)}</td>
-                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(l.plate)}</td>
-                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center; font-weight:bold;">${escapeHtml(String(l.status).toUpperCase())}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold;">${escapeHtml(l.plate || '-')}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; text-align:center; text-transform:uppercase;">${escapeHtml(l.status)}</td>
                             <td style="border:1px solid #cbd5e1; padding:5px; text-align:right; font-weight:bold; color:${isOver ? '#dc2626' : '#047857'};">${Number(l.speed) || 0} km/j</td>
                             <td style="border:1px solid #cbd5e1; padding:5px; text-align:right;">${lim} km/j</td>
                             <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">~${Number(l.satellites) || 0} sat • ±${escapeHtml(l.accuracy)}m</td>
                             <td style="border:1px solid #cbd5e1; padding:5px; font-family:Consolas,monospace;">${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}</td>
-                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold; color:${isOver || l.status === 'sos' ? '#dc2626' : '#334155'};">${remark}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px; font-weight:bold; color:${isOver || l.status === 'sos' ? '#dc2626' : '#1e293b'};">${note}</td>
                         </tr>
                     `;
                 }).join('')
-                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada rekod log audit tersimpan.</td></tr>`;
+                : `<tr><td colspan="10" style="border:1px solid #cbd5e1; padding:8px; text-align:center; color:#64748b;">Tiada rekod log audit tersedia.</td></tr>`;
 
             const excelHtml = `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
                 <head>
                     <meta charset="UTF-8">
-                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Laporan Rasmi SPSS</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
                     <style>
-                        body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #0f172a; }
+                        body { font-family: Arial, sans-serif; font-size: 10pt; color: #0f172a; }
                         table { border-collapse: collapse; width: 100%; }
                     </style>
                 </head>
@@ -1886,59 +1924,96 @@
                     <!-- LETTERHEAD RASMI S.P.S.S SDN BHD -->
                     <table>
                         <tr style="background:#0f172a; color:#ffffff;">
-                            <td colspan="2" style="padding:14px; text-align:center; border-bottom:4px solid #dc2626;">
-                                <img src="${logoAbsoluteUrl}" width="68" height="68" alt="Logo SPSS" />
+                            <td rowspan="3" style="width:90px; text-align:center; vertical-align:middle; padding:10px; border-bottom:3px solid #dc2626;">
+                                <img src="${logoAbsoluteUrl}" width="64" height="64" alt="SPSS" />
                             </td>
-                            <td colspan="8" style="padding:14px; border-bottom:4px solid #dc2626;">
-                                <div style="font-size:18pt; font-weight:bold; letter-spacing:0.5px; color:#ffffff;">S.P.S.S SDN BHD</div>
-                                <div style="font-size:10pt; color:#facc15; font-weight:bold; margin-top:2px;">BAHAGIAN OPERASI KESELAMATAN, RONDAAN &amp; COMMAND CENTRE GPS</div>
-                                <div style="font-size:9pt; color:#cbd5e1; margin-top:3px;">Negara Brunei Darussalam • Sistem Pemantauan Armada &amp; Telemetri Taktikal</div>
+                            <td colspan="9" style="font-size:16pt; font-weight:bold; padding:10px 10px 2px 10px; letter-spacing:0.5px;">
+                                S.P.S.S SDN BHD
                             </td>
                         </tr>
-                        <tr style="background:#f1f5f9;">
-                            <td colspan="10" style="padding:10px; border:1px solid #cbd5e1; font-size:12pt; font-weight:bold; color:#0f172a;">
+                        <tr style="background:#0f172a; color:#facc15;">
+                            <td colspan="9" style="font-size:10pt; font-weight:bold; padding:2px 10px;">
+                                BAHAGIAN OPERASI KESELAMATAN, RONDAAN &amp; COMMAND CENTRE GPS
+                            </td>
+                        </tr>
+                        <tr style="background:#0f172a; color:#cbd5e1;">
+                            <td colspan="9" style="font-size:8.5pt; padding:2px 10px 10px 10px; border-bottom:3px solid #dc2626;">
+                                Negara Brunei Darussalam • Sistem Pemantauan Armada &amp; Telemetri Taktikal
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="10" style="background:#f1f5f9; font-weight:bold; font-size:11pt; padding:8px 10px; border:1px solid #cbd5e1;">
                                 LAPORAN RASMI PERGERAKAN ARMADA &amp; AUDIT GPS (${scope === 'fleet' ? 'STATUS ARMADA SEMASA' : 'LOG AUDIT PERJALANAN'})
                             </td>
                         </tr>
                         <tr>
-                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Tarikh Laporan:</strong> ${escapeHtml(dateDisplay)}</td>
-                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Masa Dijana:</strong> ${escapeHtml(timeDisplay)}</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 10px;"><strong>Tarikh Laporan:</strong> ${escapeHtml(dateDisplay)}</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 10px;"><strong>Masa Dijana:</strong> ${escapeHtml(timeDisplay)}</td>
                         </tr>
                         <tr>
-                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Had Laju Ditetapkan HQ:</strong> ${appState.allowedSpeedLimit} km/j</td>
-                            <td colspan="5" style="padding:6px 10px; border:1px solid #cbd5e1;"><strong>Bilik Operasi Cloud:</strong> ${escapeHtml(appState.cloud.roomKey)}</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 10px;"><strong>Had Laju Ditetapkan HQ:</strong> ${appState.allowedSpeedLimit} km/j</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 10px;"><strong>Bilik Operasi Cloud:</strong> ${escapeHtml(appState.cloud.roomKey || 'Lokal')}</td>
                         </tr>
                     </table>
 
                     <br/>
 
-                    <!-- RINGKASAN EKSEKUTIF KPI -->
+                    <!-- RINGKASAN KPI -->
                     <table>
                         <tr style="background:#1e293b; color:#ffffff; font-weight:bold; text-align:center;">
-                            <td colspan="2" style="border:1px solid #94a3b8; padding:8px;">UNIT AKTIF SEMASA</td>
-                            <td colspan="3" style="border:1px solid #94a3b8; padding:8px;">JUMLAH REKOD AUDIT</td>
-                            <td colspan="3" style="border:1px solid #94a3b8; padding:8px;">KELAJUAN MAKSIMUM</td>
-                            <td colspan="2" style="border:1px solid #94a3b8; padding:8px;">INSIDEN HAD LAJU / SOS</td>
+                            <td colspan="2" style="border:1px solid #94a3b8; padding:6px;">UNIT AKTIF SEMASA</td>
+                            <td colspan="3" style="border:1px solid #94a3b8; padding:6px;">JUMLAH REKOD AUDIT</td>
+                            <td colspan="2" style="border:1px solid #94a3b8; padding:6px;">KELAJUAN MAKSIMUM</td>
+                            <td colspan="3" style="border:1px solid #94a3b8; padding:6px;">INSIDEN HAD LAJU / SOS</td>
                         </tr>
-                        <tr style="text-align:center; font-size:13pt; font-weight:bold; background:#f8fafc;">
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:10px; color:#0284c7;">${vehicles.length} Unit</td>
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:10px; color:#0f172a;">${totalRecords} Titik</td>
-                            <td colspan="3" style="border:1px solid #cbd5e1; padding:10px; color:#047857;">${maxSpeedRecorded} km/j</td>
-                            <td colspan="2" style="border:1px solid #cbd5e1; padding:10px; color:${overspeedTotal + sosTotal > 0 ? '#dc2626' : '#047857'};">${overspeedTotal} Had Laju / ${sosTotal} SOS</td>
+                        <tr style="text-align:center; font-size:12pt; font-weight:bold;">
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:8px; color:#2563eb;">${vehicles.length} Unit</td>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:8px; color:#0f172a;">${totalRecords} Titik</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:8px; color:#047857;">${maxSpeedRecorded} km/j</td>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:8px; color:#dc2626;">${overspeedTotal} Had Laju / ${sosTotal} SOS</td>
                         </tr>
                     </table>
 
                     <br/>
 
-                    <!-- GRAF & CARTA ANALISIS VISUAL -->
+                    <!-- GRAF & CARTA ANALISIS VISUAL (NATIF SEL EXCEL) -->
                     <table>
                         <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
-                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1. GRAF PROFIL KELAJUAN &amp; CARTA PECAHAN STATUS OPERASI</td>
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1A. GRAF BAR PROFIL KELAJUAN TERKINI (HAD LAJU HQ: ${appState.allowedSpeedLimit} KM/J)</td>
+                        </tr>
+                        <tr style="background:#e2e8f0; color:#0f172a; font-weight:bold; font-size:9.5pt;">
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px;">Unit &amp; Masa</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px;">Graf Bar Kelajuan (Biru = Normal • Merah = Melebihi Had)</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right;">Kelajuan Direkod</td>
+                        </tr>
+                        ${speedChartRowsHtml}
+                    </table>
+
+                    <br/>
+
+                    <table>
+                        <tr style="background:#0f172a; color:#ffffff; font-weight:bold;">
+                            <td colspan="10" style="padding:8px 10px; border:1px solid #0f172a;">1B. CARTA PECAHAN STATUS OPERASI ARMADA</td>
+                        </tr>
+                        <tr style="background:#e2e8f0; color:#0f172a; font-weight:bold; font-size:9.5pt;">
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:5px 8px;">Kategori Status</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:5px 8px;">Carta Taburan Peratusan</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right;">Bilangan &amp; Peratus</td>
                         </tr>
                         <tr>
-                            <td colspan="10" style="padding:10px; border:1px solid #cbd5e1; text-align:center; background:#ffffff;">
-                                <img src="${chartDataUrl}" width="860" height="322" alt="Graf dan Carta Analisis SPSS" />
-                            </td>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#047857;">MERONDA (PATROL)</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctPatrol, '#10b981')}</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countPatrol} rekod (${pctPatrol}%)</td>
+                        </tr>
+                        <tr>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#b45309;">PEMERIKSAAN (CHECK)</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctCheck, '#f59e0b')}</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countCheck} rekod (${pctCheck}%)</td>
+                        </tr>
+                        <tr>
+                            <td colspan="3" style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:bold; color:#dc2626;">SOS KECEMASAN</td>
+                            <td colspan="5" style="border:1px solid #cbd5e1; padding:6px 8px;">${makeExcelBarBlocks(pctSos, '#ef4444')}</td>
+                            <td colspan="2" style="border:1px solid #cbd5e1; padding:6px 8px; text-align:right; font-weight:bold;">${countSos} rekod (${pctSos}%)</td>
                         </tr>
                     </table>
 
