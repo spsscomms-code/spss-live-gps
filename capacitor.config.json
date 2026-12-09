@@ -1,0 +1,8 @@
+{
+"appId": "com.spss.livegpspatrol",
+"appName": "S.P.S.S Live GPS",
+"webDir": "www",
+"server": {
+"androidScheme": "https"
+}
+}
