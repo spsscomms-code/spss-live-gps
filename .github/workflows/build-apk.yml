@@ -1,12 +1,4 @@
-name: Bina APK Android S.P.S.S Live GPS
-
-on:
-push:
-branches:
-- main
-- master
-workflow_dispatch:
-
+... existing code ...
 jobs:
 build-android-apk:
 runs-on: ubuntu-latest
@@ -30,20 +22,19 @@ uses: actions/checkout@v4
       npm install
       npm run build
 
-  - name: Jana Projek Android & Kebenaran GPS/Mikrofon
+  - name: Jana Projek Android & Selaras Plugin
     run: |
       npx cap add android
-      python3 -c '
-      path = "android/app/src/main/AndroidManifest.xml"
-      with open(path, "r") as f:
-          xml = f.read()
-      perms = """    
-          
-          
-          
-          
-          
-          
-          
-      """
-      xml = xml.replace("
+      npx cap sync android
+
+  - name: Bina Fail APK Android (Debug)
+    run: |
+      cd android
+      chmod +x gradlew
+      ./gradlew assembleDebug
+
+  - name: Muat Naik Fail APK Sedia Dipasang
+    uses: actions/upload-artifact@v4
+    with:
+      name: SPSS-Live-GPS-Patrol-APK
+      path: android/app/build/outputs/apk/debug/app-debug.apk
