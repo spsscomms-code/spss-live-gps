@@ -26,17 +26,14 @@ steps:
       distribution: 'temurin'
       java-version: '17'
 
-  - name: Pasang Pakej
-    run: npm install
-
-  - name: Bina Aplikasi Web
-    run: npm run build
-
-  - name: Jana Projek Android
+  - name: Pasang Pakej & Bina Folder Web
     run: |
-      if [ ! -d android ]; then
-        npx cap add android
-      fi
+      npm install
+      npm run build
+
+  - name: Jana Projek Android & Selaras Plugin
+    run: |
+      npx cap add android
       npx cap sync android
 
   - name: Bina Fail APK Android (Debug)
