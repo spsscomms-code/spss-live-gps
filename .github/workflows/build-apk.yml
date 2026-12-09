@@ -1,4 +1,12 @@
-... existing code ...
+name: Bina APK Android S.P.S.S Live GPS
+
+on:
+push:
+branches:
+- main
+- master
+workflow_dispatch:
+
 jobs:
 build-android-apk:
 runs-on: ubuntu-latest
