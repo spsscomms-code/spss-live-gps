@@ -719,7 +719,8 @@
             const popBtn = document.getElementById('btn-popout-fullscreen');
             const popLabel = document.getElementById('btn-popout-fullscreen-label');
             const popIcon = popBtn?.querySelector('i');
-            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            const nativeFs = Boolean(window.Android && window.Android.isImmersiveMode && window.Android.isImmersiveMode());
+            const isFs = nativeFs || Boolean(document.fullscreenElement || document.webkitFullscreenElement);
             if (label) label.innerText = isFs ? 'Keluar Skrin Penuh' : 'Skrin Penuh';
             if (icon) {
                 icon.className = isFs ? 'fa-solid fa-compress text-amber-400' : 'fa-solid fa-expand text-emerald-400';
@@ -736,23 +737,24 @@
 
         async function toggleFullScreen() {
             const docEl = document.documentElement;
-            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            const isNativeAndroid = Boolean(window.Android && window.Android.setImmersiveMode);
+            const isFs = isNativeAndroid
+                ? Boolean(window.Android.isImmersiveMode && window.Android.isImmersiveMode())
+                : Boolean(document.fullscreenElement || document.webkitFullscreenElement);
             try {
-                if (!isFs) {
-                    if (docEl.requestFullscreen) {
-                        await docEl.requestFullscreen();
-                    } else if (docEl.webkitRequestFullscreen) {
-                        await docEl.webkitRequestFullscreen();
-                    }
+                if (isNativeAndroid) {
+                    window.Android.setImmersiveMode(!isFs);
+                    setTimeout(updateFullscreenButtonUI, 100);
+                } else if (!isFs) {
+                    if (docEl.requestFullscreen) await docEl.requestFullscreen();
+                    else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
+                    else showToast('Mod skrin penuh tidak disokong pada tetingkap ini.', 'warning');
                 } else {
-                    if (document.exitFullscreen) {
-                        await document.exitFullscreen();
-                    } else if (document.webkitExitFullscreen) {
-                        await document.webkitExitFullscreen();
-                    }
+                    if (document.exitFullscreen) await document.exitFullscreen();
+                    else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
                 }
             } catch (err) {
-                showToast('Mod skrin penuh tidak disokong pada tetingkap ini.', 'warning');
+                showToast('Gagal menukar mod skrin penuh.', 'warning');
             }
         }
 
@@ -761,22 +763,35 @@
 
         async function requestScreenWakeLock() {
             try {
+                if (window.Android && window.Android.setKeepScreenOn) {
+                    window.Android.setKeepScreenOn(true);
+                }
                 if ('wakeLock' in navigator && !appState.wakeLock) {
                     appState.wakeLock = await navigator.wakeLock.request('screen');
+                    appState.wakeLock.addEventListener('release', () => { appState.wakeLock = null; });
                 }
-            } catch (e) {}
+            } catch (e) {
+                console.warn('Screen Wake Lock:', e);
+                if (window.Android && window.Android.setKeepScreenOn) window.Android.setKeepScreenOn(true);
+            }
         }
 
         async function releaseScreenWakeLock() {
             try {
-                if (appState.wakeLock) {
-                    await appState.wakeLock.release();
-                    appState.wakeLock = null;
-                }
-            } catch (e) {} finally {
+                if (appState.wakeLock) await appState.wakeLock.release();
+            } catch (e) {
+                console.warn('Release Screen Wake Lock:', e);
+            } finally {
                 appState.wakeLock = null;
+                if (window.Android && window.Android.setKeepScreenOn) window.Android.setKeepScreenOn(false);
             }
         }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && appState.watchId !== null) {
+                requestScreenWakeLock();
+            }
+        });
 
         function playOverspeedBeep() {
             const now = Date.now();
@@ -2345,9 +2360,23 @@
                 return;
             }
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-                const recorder = mimeType ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 16000 }) : new MediaRecorder(stream);
+                if (typeof MediaRecorder === 'undefined') {
+                    showToast('Rakaman suara tidak disokong oleh Android System WebView. Sila kemas kini Android System WebView.', 'error');
+                    return;
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                });
+                const supportedTypes = [
+                    'audio/webm;codecs=opus',
+                    'audio/webm',
+                    'audio/mp4',
+                    'audio/3gpp'
+                ];
+                const mimeType = supportedTypes.find(type => MediaRecorder.isTypeSupported(type)) || '';
+                const recorder = mimeType
+                    ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 16000 })
+                    : new MediaRecorder(stream);
 
                 appState.ptt.isRecording = true;
                 appState.ptt.mediaRecorder = recorder;
@@ -2410,7 +2439,11 @@
                 recorder.start();
                 appState.ptt.recordTimeout = setTimeout(() => stopPTT(), 12000);
             } catch (err) {
-                showToast('Kebenaran mikrofon diperlukan untuk PTT.', 'error');
+                console.error('PTT microphone error:', err);
+                const message = err && err.name === 'NotAllowedError'
+                    ? 'Akses mikrofon ditolak. Benarkan Microphone untuk S.P.S.S Live GPS dalam tetapan Android.'
+                    : 'Mikrofon gagal dimulakan: ' + (err && err.message ? err.message : 'ralat tidak diketahui');
+                showToast(message, 'error');
             }
         }
 

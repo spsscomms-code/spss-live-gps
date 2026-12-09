@@ -1,108 +1,55 @@
 name: Bina APK Android S.P.S.S Live GPS
 
 on:
-push:
-branches:
-- main
-- master
-workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
 
 jobs:
-build-android-apk:
-runs-on: ubuntu-latest
+  build-android-apk:
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Muat Turun Kod Repositori
-    uses: actions/checkout@v4
+    steps:
+      - name: Muat Turun Kod Repositori
+        uses: actions/checkout@v4
 
-  - name: Sediakan Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: '20'
+      - name: Sediakan Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
-  - name: Sediakan Java JDK 17
-    uses: actions/setup-java@v4
-    with:
-      distribution: 'temurin'
-      java-version: '17'
+      - name: Sediakan Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-  - name: Pasang Pakej & Bina Folder Web
-    run: |
-      npm install
-      npm run build
+      - name: Pasang Pakej & Bina Folder Web
+        run: |
+          npm install
+          npm run build
 
-  - name: Jana Projek Android & Selaras Plugin
-    run: |
-      if [ ! -d android ]; then
-        npx cap add android
-      fi
-      npx cap sync android
+      - name: Jana Projek Android & Selaras Plugin
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
 
-  - name: Kemas Kini Kebenaran Mic, Wake Lock & Full Screen Android
-    run: |
-      python3 - <<'EOF'
-      from pathlib import Path
+      - name: Kemas Kini Kebenaran Mic, Wake Lock & Full Screen Android
+        run: |
+          python3 scripts/patch-android.py
 
-      # 1. Kemas kini AndroidManifest.xml untuk RECORD_AUDIO & WAKE_LOCK
-      manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-      if manifest_path.exists():
-          manifest = manifest_path.read_text(encoding="utf-8")
-          permissions = [
-              '',
-              '',
-              '',
-              ''
-          ]
-          for perm in permissions:
-              if perm not in manifest:
-                  if " request.grant(request.getResources()));
-    }
-  });
-}
+      - name: Bina Fail APK Android (Debug)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
-
-}
-
-@Override
-public void onResume() {
-super.onResume();
-enableImmersiveFullScreen();
-}
-
-@Override
-public void onWindowFocusChanged(boolean hasFocus) {
-super.onWindowFocusChanged(hasFocus);
-if (hasFocus) {
-enableImmersiveFullScreen();
-}
-}
-
-private void enableImmersiveFullScreen() {
-View decorView = getWindow().getDecorView();
-decorView.setSystemUiVisibility(
-View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-| View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-| View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-| View.SYSTEM_UI_FLAG_FULLSCREEN
-);
-}
-"""
-idx = java_code.rfind("}")
-if idx != -1:
-java_code = java_code[:idx] + override_block + "}\n"
-java_path.write_text(java_code, encoding="utf-8")
-EOF
-
-  - name: Bina Fail APK Android (Debug)
-    run: |
-      cd android
-      chmod +x gradlew
-      ./gradlew assembleDebug
-
-  - name: Muat Naik Fail APK Sedia Dipasang
-    uses: actions/upload-artifact@v4
-    with:
-      name: SPSS-Live-GPS-Patrol-APK
-      path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Muat Naik Fail APK Sedia Dipasang
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPSS-Live-GPS-Patrol-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
