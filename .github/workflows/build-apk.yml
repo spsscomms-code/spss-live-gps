@@ -33,7 +33,9 @@ steps:
 
   - name: Jana Projek Android & Selaras Plugin
     run: |
-      npx cap add android
+      if [ ! -d android ]; then
+        npx cap add android
+      fi
       npx cap sync android
 
   - name: Bina Fail APK Android (Debug)
