@@ -585,6 +585,7 @@
             pendingModeSwitch: null,
             isPopoutMonitor: new URLSearchParams(window.location.search).get('popout') === '1',
             watchId: null,
+            nativeBgWatcherId: null,
             gpsPollInterval: null,
             simInterval: null,
             fleetDemoInterval: null,
@@ -1152,8 +1153,9 @@
         }
 
         function startLiveGPS() {
-            if (!navigator.geolocation) {
-                showToast('Pelayar peranti ini tidak menyokong GPS.', 'error');
+            const bgGeo = window.Capacitor?.Plugins?.BackgroundGeolocation;
+            if (!bgGeo && !navigator.geolocation) {
+                showToast('Pelayar atau peranti ini tidak menyokong GPS.', 'error');
                 return;
             }
             if (appState.simInterval) {
@@ -1163,33 +1165,74 @@
             requestScreenWakeLock();
             document.getElementById('btn-start-gps').classList.add('hidden');
             document.getElementById('btn-stop-gps').classList.remove('hidden');
-            document.getElementById('telem-gps-status').innerText = 'Interval 2.0 saat • aktif';
+            document.getElementById('telem-gps-status').innerText = bgGeo
+                ? 'APK Latar Belakang • aktif 24/7'
+                : 'Interval 2.0 saat • aktif';
 
             let latestPos = null;
 
-            appState.watchId = navigator.geolocation.watchPosition(
-                (pos) => {
-                    const spdKmh = typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
-                        ? pos.coords.speed * 3.6
-                        : 0;
-                    latestPos = {
-                        lat: pos.coords.latitude,
-                        lng: pos.coords.longitude,
-                        speed: spdKmh,
-                        accuracy: pos.coords.accuracy || 12
-                    };
-                },
-                (err) => {
-                    showToast(`Isyarat GPS: ${err.message || 'Gagal membaca lokasi'}`, 'warning');
-                },
-                { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 }
-            );
+            // Jika dibuka sebagai APK Android Capacitor: aktifkan servis latar belakang kekal
+            if (bgGeo) {
+                bgGeo.addWatcher(
+                    {
+                        backgroundMessage: 'Penjejakan GPS Peronda S.P.S.S Sdn Bhd sedang aktif.',
+                        backgroundTitle: 'S.P.S.S Live GPS Aktif',
+                        requestPermissions: true,
+                        stale: false,
+                        distanceFilter: 3
+                    },
+                    (location, error) => {
+                        if (error) {
+                            if (error.code === 'NOT_AUTHORIZED') {
+                                showToast('Sila benarkan Lokasi "Allow all the time" pada tetapan HP.', 'warning');
+                            }
+                            return;
+                        }
+                        if (location) {
+                            const spdKmh = typeof location.speed === 'number' && Number.isFinite(location.speed) && location.speed >= 0
+                                ? location.speed * 3.6
+                                : 0;
+                            latestPos = {
+                                lat: location.latitude,
+                                lng: location.longitude,
+                                speed: spdKmh,
+                                accuracy: location.accuracy || 10
+                            };
+                            publishVehiclePosition(latestPos.lat, latestPos.lng, latestPos.speed, latestPos.accuracy);
+                        }
+                    }
+                ).then((watcherId) => {
+                    appState.nativeBgWatcherId = watcherId;
+                }).catch(() => {});
+            }
+
+            if (navigator.geolocation) {
+                appState.watchId = navigator.geolocation.watchPosition(
+                    (pos) => {
+                        const spdKmh = typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+                            ? pos.coords.speed * 3.6
+                            : 0;
+                        latestPos = {
+                            lat: pos.coords.latitude,
+                            lng: pos.coords.longitude,
+                            speed: spdKmh,
+                            accuracy: pos.coords.accuracy || 12
+                        };
+                    },
+                    (err) => {
+                        if (!bgGeo) {
+                            showToast(`Isyarat GPS: ${err.message || 'Gagal membaca lokasi'}`, 'warning');
+                        }
+                    },
+                    { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 }
+                );
+            }
 
             if (appState.gpsPollInterval) clearInterval(appState.gpsPollInterval);
             appState.gpsPollInterval = setInterval(() => {
                 if (latestPos) {
                     publishVehiclePosition(latestPos.lat, latestPos.lng, latestPos.speed, latestPos.accuracy);
-                } else {
+                } else if (navigator.geolocation) {
                     navigator.geolocation.getCurrentPosition(
                         (pos) => {
                             const spdKmh = typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
@@ -1209,10 +1252,15 @@
                 }
             }, 2000);
 
-            showToast('Live GPS diaktifkan pada interval setiap 2 saat.', 'success');
+            showToast(bgGeo ? 'GPS Latar Belakang APK diaktifkan (berjalan walaupun diminimise).' : 'Live GPS diaktifkan pada interval setiap 2 saat.', 'success');
         }
 
         function stopLiveGPS() {
+            const bgGeo = window.Capacitor?.Plugins?.BackgroundGeolocation;
+            if (bgGeo && appState.nativeBgWatcherId) {
+                bgGeo.removeWatcher({ id: appState.nativeBgWatcherId }).catch(() => {});
+                appState.nativeBgWatcherId = null;
+            }
             if (appState.watchId !== null && navigator.geolocation) {
                 navigator.geolocation.clearWatch(appState.watchId);
                 appState.watchId = null;
