@@ -1,0 +1,16 @@
+{
+"name": "spss-live-gps-patrol",
+"version": "1.0.0",
+"description": "S.P.S.S Sdn Bhd Live GPS Patrol & Command Centre",
+"scripts": {
+"build": "mkdir -p www && cp index.html www/index.html && ([ -f logo-spss.png ] && cp logo-spss.png www/logo-spss.png || true)"
+},
+"dependencies": {
+"@capacitor-community/background-geolocation": "^1.2.21",
+"@capacitor/android": "^6.1.2",
+"@capacitor/core": "^6.1.2"
+},
+"devDependencies": {
+"@capacitor/cli": "^6.1.2"
+}
+}
