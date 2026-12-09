@@ -210,7 +210,7 @@
                         <span class="block text-[11px] text-slate-400 mb-1.5">Status Tugas Semasa</span>
                         <div class="grid grid-cols-3 gap-2">
                             <button type="button" id="status-btn-patrol" onclick="setPatrolStatus('patrol')" class="py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-600/20 border-2 border-emerald-500 text-emerald-300 transition">
-                                Meronda
+                                Peronda
                             </button>
                             <button type="button" id="status-btn-check" onclick="setPatrolStatus('check')" class="py-2 px-2.5 rounded-xl text-xs font-semibold bg-slate-950 border border-slate-700 text-slate-400 hover:text-amber-300 transition">
                                 Pemeriksaan
@@ -1418,7 +1418,7 @@
                         const isOver = (Number(v.speed) || 0) > appState.allowedSpeedLimit;
                         const isSelected = appState.selectedCommandUnitId === v.unitId;
                         const satCount = v.satellites ?? estimateSatellitesFromAccuracy(v.accuracy).count;
-                        const statusLabel = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'MERONDA');
+                        const statusLabel = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'PERONDA');
                         const statusBadgeClass = v.status === 'sos'
                             ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
                             : (v.status === 'check'
@@ -1671,7 +1671,7 @@
                     const isAlert = isOver || v.status === 'sos';
                     const rowBg = v.status === 'sos' ? '#fee2e2' : (isOver ? '#fef2f2' : (idx % 2 === 1 ? '#f8fafc' : '#ffffff'));
                     const alertCellStyle = isAlert ? 'background-color:#fee2e2; color:#b91c1c; font-weight:bold;' : '';
-                    const statusText = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'MERONDA');
+                    const statusText = v.status === 'sos' ? 'SOS KECEMASAN' : (v.status === 'check' ? 'PEMERIKSAAN' : 'PERONDA');
                     return `
                         <tr style="background-color:${rowBg};">
                             <td style="border:1px solid #cbd5e1; padding:5px; text-align:center; ${alertCellStyle}">${idx + 1}</td>
